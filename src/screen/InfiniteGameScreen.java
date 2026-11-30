@@ -14,6 +14,7 @@ import audio.AudioManager;
 import records.RunSession;
 import records.Achievement;
 import records.RecordsService;
+import event.DefeatedEnemyType;
 import event.EnemyDefeatedEvent;
 import event.GameplayEventListener;
 import event.GameplayEventPublisher;
@@ -132,7 +133,8 @@ public class InfiniteGameScreen extends Screen {
 				new GameplayEventListener<EnemyDefeatedEvent>() {
 			public void onEvent(final EnemyDefeatedEvent event) {
 				if (recordsService != null)
-					recordsService.enemyDefeated(event.getRunId(), event.getEventId());
+					recordsService.enemyDefeated(event.getRunId(), event.getEventId(),
+							event.getEnemyType() == DefeatedEnemyType.BONUS);
 			}
 		});
 

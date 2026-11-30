@@ -426,7 +426,8 @@ public class GameScreen extends Screen {
 			public void onEvent(final EnemyDefeatedEvent event) {
 				if (recordsService != null)
 					recordsService.enemyDefeated(event.getRunId(),
-							event.getEventId());
+							event.getEventId(),
+							event.getEnemyType() == DefeatedEnemyType.BONUS);
 			}
 		});
 

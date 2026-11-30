@@ -22,6 +22,12 @@ import java.util.concurrent.ThreadFactory;
 
 /** Coordinates run records, achievements, notifications, and local saving. */
 public final class RecordsService {
+    /** Long Haul: active time in one Infinite Mode run (3.9). */
+    static final long LONG_HAUL_MILLIS = 120000L;
+    /** Sharpshooter: minimum shots and accuracy in one cleared stage (3.9). */
+    static final int SHARPSHOOTER_MIN_SHOTS = 20;
+    static final int SHARPSHOOTER_PERCENT = 80;
+
     /** KAN-31: later style achievements and hidden titles do not change this milestone. */
     private static final Set<Achievement> COMPLETIONIST_PREREQUISITES = Collections.unmodifiableSet(
             EnumSet.of(Achievement.FIRST_RUN, Achievement.FIRST_ENEMY,
@@ -34,8 +40,15 @@ public final class RecordsService {
     private final Deque<Achievement> notifications = new ArrayDeque<Achievement>();
     private final List<Achievement> currentRunUnlocks = new ArrayList<Achievement>();
     private final Set<String> seenDefeatEvents = new HashSet<String>();
+    /** Stage fact event IDs seen in the active run, kept across its stages. */
+    private final Set<String> seenStageEvents = new HashSet<String>();
+    /** Stage facts (KAN-25 events) for the current Campaign stage. */
+    private int stageShots;
+    private int stageMisses;
+    private int stagePlayerHits;
     private String activeRunId;
     private int activeRunDefeats;
+    private boolean activeRunInfinite;
     private boolean writesBlocked;
     private boolean closed;
     private final String loadWarning;
@@ -75,24 +88,40 @@ public final class RecordsService {
     }
 
     public synchronized void startRun(final String runId) {
+        startRun(runId, false);
+    }
+
+    /** Infinite Mode runs count toward Long Haul and never clear a Campaign stage. */
+    public synchronized void startRun(final String runId, final boolean infiniteMode) {
         if (this.closed) throw new IllegalStateException("Records service is closed.");
         if (runId == null || runId.trim().isEmpty()) throw new IllegalArgumentException("runId must not be blank.");
         this.activeRunId = runId;
         this.activeRunDefeats = 0;
+        this.activeRunInfinite = infiniteMode;
         this.seenDefeatEvents.clear();
         this.currentRunUnlocks.clear();
+        this.seenStageEvents.clear();
+        resetStage();
     }
 
     public synchronized void abandonRun(final String runId) {
         if (runId != null && runId.equals(this.activeRunId)) {
             this.activeRunId = null;
             this.seenDefeatEvents.clear();
+            this.seenStageEvents.clear();
+            resetStage();
         }
     }
 
     /** Accepts each source event once; safe for a future shared enemy event hook. */
     public synchronized boolean enemyDefeated(final String runId,
             final String eventId) {
+        return enemyDefeated(runId, eventId, false);
+    }
+
+    /** As above; {@code specialShip} marks the special (UFO) ship for UFO Hunter. */
+    public synchronized boolean enemyDefeated(final String runId,
+            final String eventId, final boolean specialShip) {
         if (this.closed || runId == null || !runId.equals(this.activeRunId)
                 || eventId == null || eventId.trim().length() == 0
                 || !this.seenDefeatEvents.add(eventId))
@@ -101,6 +130,8 @@ public final class RecordsService {
         unlock(Achievement.FIRST_ENEMY, System.currentTimeMillis());
         if (this.activeRunDefeats >= 20)
             unlock(Achievement.TWENTY_ENEMIES, System.currentTimeMillis());
+        if (specialShip)
+            unlock(Achievement.UFO_HUNTER, System.currentTimeMillis());
         return true;
     }
 
@@ -109,6 +140,65 @@ public final class RecordsService {
         if (!this.closed && runId != null && runId.equals(this.activeRunId)
                 && durationMillis >= 60000L)
             unlock(Achievement.SIXTY_SECONDS, System.currentTimeMillis());
+        if (!this.closed && runId != null && runId.equals(this.activeRunId)
+                && this.activeRunInfinite && durationMillis >= LONG_HAUL_MILLIS)
+            unlock(Achievement.LONG_HAUL, System.currentTimeMillis());
+    }
+
+    /** A player shot in the current Campaign stage. Each event ID counts once. */
+    public synchronized boolean shotFired(final String runId, final String eventId) {
+        if (!acceptStageEvent(runId, eventId))
+            return false;
+        this.stageShots++;
+        return true;
+    }
+
+    /** A player shot that left the screen without hitting anything. */
+    public synchronized boolean bulletMissed(final String runId, final String eventId) {
+        if (!acceptStageEvent(runId, eventId))
+            return false;
+        this.stageMisses++;
+        return true;
+    }
+
+    /** A hit on the player that cost a life. */
+    public synchronized boolean playerHit(final String runId, final String eventId) {
+        if (!acceptStageEvent(runId, eventId))
+            return false;
+        this.stagePlayerHits++;
+        return true;
+    }
+
+    /**
+     * Judges the stage achievements for the cleared Campaign stage, then starts
+     * counting the next stage. Shots that did not miss count as hits.
+     */
+    public synchronized boolean stageCleared(final String runId, final String eventId) {
+        if (!acceptStageEvent(runId, eventId))
+            return false;
+        long now = System.currentTimeMillis();
+        unlock(Achievement.STAGE_PIONEER, now);
+        if (this.stagePlayerHits == 0)
+            unlock(Achievement.UNTOUCHABLE, now);
+        int hits = Math.max(0, this.stageShots - this.stageMisses);
+        if (this.stageShots >= SHARPSHOOTER_MIN_SHOTS
+                && hits * 100L >= this.stageShots * (long) SHARPSHOOTER_PERCENT)
+            unlock(Achievement.SHARPSHOOTER, now);
+        resetStage();
+        return true;
+    }
+
+    /** Stage facts count only for the active Campaign run, once per event ID. */
+    private boolean acceptStageEvent(final String runId, final String eventId) {
+        return !this.closed && runId != null && runId.equals(this.activeRunId)
+                && !this.activeRunInfinite && eventId != null
+                && eventId.trim().length() > 0 && this.seenStageEvents.add(eventId);
+    }
+
+    private void resetStage() {
+        this.stageShots = 0;
+        this.stageMisses = 0;
+        this.stagePlayerHits = 0;
     }
 
     public boolean completeRun(final RunRecord record) {
@@ -134,6 +224,10 @@ public final class RecordsService {
             unlock(Achievement.FIRST_RUN, record.getCompletionTimeMillis());
         if (!firstRun && record.getScore() > previousBest)
             unlock(Achievement.BEAT_HIGH_SCORE, record.getCompletionTimeMillis());
+        // The last frame may cross the threshold after the final duration report.
+        if (this.activeRunInfinite && record.getRunId().equals(this.activeRunId)
+                && record.getActiveDurationMillis() >= LONG_HAUL_MILLIS)
+            unlock(Achievement.LONG_HAUL, record.getCompletionTimeMillis());
         if (record.getRunId().equals(this.activeRunId))
             this.activeRunId = null;
         enqueueSave();

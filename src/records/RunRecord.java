@@ -1,5 +1,9 @@
 package records;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Immutable summary of one completed game run.
  */
@@ -15,6 +19,8 @@ public final class RunRecord {
 	private final long activeDurationMillis;
 	/** Time at which the run completed, in Unix epoch milliseconds. */
 	private final long completionTimeMillis;
+	/** Cleared stages in play order; empty until per-stage capture (3.10) exists. */
+	private final List<StageResult> stages;
 
 	/**
 	 * Creates a completed run record.
@@ -33,6 +39,13 @@ public final class RunRecord {
 	public RunRecord(final String runId, final int score,
 			final int enemiesDefeated, final long activeDurationMillis,
 			final long completionTimeMillis) {
+		this(runId, score, enemiesDefeated, activeDurationMillis,
+				completionTimeMillis, Collections.<StageResult>emptyList());
+	}
+
+	public RunRecord(final String runId, final int score,
+			final int enemiesDefeated, final long activeDurationMillis,
+			final long completionTimeMillis, final List<StageResult> stages) {
 		if (runId == null || runId.trim().length() == 0)
 			throw new IllegalArgumentException("runId must not be blank.");
 		if (enemiesDefeated < 0)
@@ -50,6 +63,13 @@ public final class RunRecord {
 		this.enemiesDefeated = enemiesDefeated;
 		this.activeDurationMillis = activeDurationMillis;
 		this.completionTimeMillis = completionTimeMillis;
+		if (stages == null)
+			throw new IllegalArgumentException("stages must not be null.");
+		List<StageResult> copy = new ArrayList<StageResult>(stages);
+		for (StageResult stage : copy)
+			if (stage == null)
+				throw new IllegalArgumentException("stages must not contain null.");
+		this.stages = Collections.unmodifiableList(copy);
 	}
 
 	/** @return the unique run identifier. */
@@ -75,5 +95,9 @@ public final class RunRecord {
 	/** @return the completion time in Unix epoch milliseconds. */
 	public long getCompletionTimeMillis() {
 		return this.completionTimeMillis;
+	}
+
+	public List<StageResult> getStages() {
+		return this.stages;
 	}
 }
