@@ -122,7 +122,7 @@ public class InfiniteGameScreen extends Screen {
 		this.recordsEvents.subscribe(EnemyDefeatedEvent.class,
 				new GameplayEventListener<EnemyDefeatedEvent>() {
 			public void onEvent(final EnemyDefeatedEvent event) {
-				if (recordsService != null)
+				if (recordsService != null && !gameOver && !abandoned)
 					recordsService.enemyDefeated(event.getRunId(), event.getEventId());
 			}
 		});
@@ -188,6 +188,7 @@ public class InfiniteGameScreen extends Screen {
 		if (acceptsGameplay && !this.gameOver && runSession != null) {
 			long now = System.nanoTime();
 			runSession.startActiveSegment(now);
+            runSession.sampleGhost(now, this.ship.getPositionX(), this.score);
 			if (recordsService != null)
 				recordsService.activeDuration(runSession.getRunId(), runSession.getActiveDurationMillis(now));
 		}

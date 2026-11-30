@@ -22,6 +22,9 @@ import java.util.concurrent.ThreadFactory;
 /** Coordinates run records, achievements, notifications, and local saving. */
 public final class RecordsService {
     private final ProfileStore store;
+    private final GhostStore ghostStore;
+    private final Map<RunMode, GhostTrack> ghosts = new java.util.EnumMap<>(RunMode.class);
+    private volatile String ghostWarning;
     private final ExecutorService writer;
     private final Map<String, RunRecord> records = new LinkedHashMap<String, RunRecord>();
     private final Map<String, Long> unlockTimes = new LinkedHashMap<String, Long>();
@@ -38,6 +41,14 @@ public final class RecordsService {
 
     public RecordsService(final Path file) {
         this.store = new ProfileStore(file);
+        this.ghostStore = new GhostStore(file);
+        for (RunMode mode : new RunMode[] { RunMode.CAMPAIGN, RunMode.INFINITE }) {
+            try { this.ghostStore.load(mode).ifPresent(track -> this.ghosts.put(mode, track)); }
+            catch (IOException exception) {
+                this.ghostWarning = "Ghost disabled for " + mode + ": " + exception.getMessage();
+                java.util.logging.Logger.getLogger(RecordsService.class.getName()).warning(this.ghostWarning);
+            }
+        }
 		this.writer = Executors.newSingleThreadExecutor(new ThreadFactory() {
 			public Thread newThread(final Runnable runnable) {
 				Thread thread = new Thread(runnable, "records-profile-writer");
@@ -105,8 +116,20 @@ public final class RecordsService {
      */
     public synchronized Optional<PersonalBestComparison> completeRunWithComparison(
             final RunRecord record) {
+        return completeRunWithComparison(record, Optional.empty());
+    }
+
+    /** Accepts sampling from the same completed session, never from an abandoned run. */
+    public synchronized Optional<PersonalBestComparison> completeRunWithComparison(
+            final RunRecord record, final Optional<GhostTrack> ghost) {
         if (this.closed || record == null || this.records.containsKey(record.getRunId()))
             return Optional.empty();
+        GhostTrack candidate = ghost.orElse(null);
+        if (candidate != null && candidate.getRun() != record)
+            throw new IllegalArgumentException("Ghost must belong to this exact completed record.");
+        if (candidate != null && !record.getRunId().equals(this.activeRunId))
+            return Optional.empty();
+        OptionalInt modeBest = getHighestScore(record.getMode());
         boolean firstRun = this.records.isEmpty();
         int previousBest = getHighestScore();
         // Every save containing a completion achievement also contains its run.
@@ -121,6 +144,16 @@ public final class RecordsService {
         if (record.getRunId().equals(this.activeRunId))
             this.activeRunId = null;
         enqueueSave();
+        if (candidate != null && (!modeBest.isPresent() || record.getScore() > modeBest.getAsInt())) {
+            this.ghosts.put(record.getMode(), candidate);
+            if (!this.writesBlocked) this.writer.execute(() -> {
+                try { this.ghostStore.write(candidate); }
+                catch (IOException exception) {
+                    this.ghostWarning = "Ghost save failed; records are unaffected: " + exception.getMessage();
+                    java.util.logging.Logger.getLogger(RecordsService.class.getName()).warning(this.ghostWarning);
+                }
+            });
+        }
         return Optional.of(new PersonalBestComparison(record.getScore(),
                 firstRun ? OptionalInt.empty() : OptionalInt.of(previousBest)));
     }
@@ -175,6 +208,24 @@ public final class RecordsService {
             result = Math.max(result, record.getScore());
         return result;
     }
+
+    /** Mode bests use explicit metadata; old mixed-mode records remain UNKNOWN. */
+    public synchronized OptionalInt getHighestScore(final RunMode mode) {
+        GhostTrack saved = this.ghosts.get(mode);
+        OptionalInt best = saved == null ? OptionalInt.empty()
+                : OptionalInt.of(saved.getRun().getScore());
+        for (RunRecord run : this.records.values()) {
+            if (run.getMode() == mode && (!best.isPresent() || run.getScore() > best.getAsInt()))
+                best = OptionalInt.of(run.getScore());
+        }
+        return best;
+    }
+
+    public synchronized Optional<GhostTrack> getGhost(final RunMode mode) {
+        return Optional.ofNullable(this.ghosts.get(mode));
+    }
+
+    public String getGhostWarning() { return this.ghostWarning; }
 
     public synchronized int getMostEnemiesDefeated() {
         int result = 0;

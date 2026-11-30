@@ -7,6 +7,7 @@ public final class RunRecord {
 
 	/** Unique identifier for the run. */
 	private final String runId;
+    private final RunMode mode;
 	/** Final score. */
 	private final int score;
 	/** Total number of enemies defeated. */
@@ -33,6 +34,12 @@ public final class RunRecord {
 	public RunRecord(final String runId, final int score,
 			final int enemiesDefeated, final long activeDurationMillis,
 			final long completionTimeMillis) {
+        this(runId, score, enemiesDefeated, activeDurationMillis, completionTimeMillis, RunMode.UNKNOWN);
+    }
+
+    public RunRecord(final String runId, final int score,
+            final int enemiesDefeated, final long activeDurationMillis,
+            final long completionTimeMillis, final RunMode mode) {
 		if (runId == null || runId.trim().length() == 0)
 			throw new IllegalArgumentException("runId must not be blank.");
 		if (enemiesDefeated < 0)
@@ -46,6 +53,7 @@ public final class RunRecord {
 					"completionTimeMillis must be positive.");
 
 		this.runId = runId;
+        this.mode = java.util.Objects.requireNonNull(mode, "mode");
 		this.score = score;
 		this.enemiesDefeated = enemiesDefeated;
 		this.activeDurationMillis = activeDurationMillis;
@@ -56,6 +64,8 @@ public final class RunRecord {
 	public String getRunId() {
 		return this.runId;
 	}
+
+    public RunMode getMode() { return this.mode; }
 
 	/** @return the final score. */
 	public int getScore() {
