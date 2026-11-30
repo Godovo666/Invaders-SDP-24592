@@ -221,8 +221,12 @@ public final class RecordsService {
         return best;
     }
 
+    /** Never expose an older ghost after a higher mode best loses its recording. */
     public synchronized Optional<GhostTrack> getGhost(final RunMode mode) {
-        return Optional.ofNullable(this.ghosts.get(mode));
+        GhostTrack ghost = this.ghosts.get(mode);
+        if (ghost == null || ghost.getRun().getScore() != getHighestScore(mode).orElseThrow())
+            return Optional.empty();
+        return Optional.of(ghost);
     }
 
     public String getGhostWarning() { return this.ghostWarning; }

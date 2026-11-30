@@ -8,6 +8,8 @@ Authoritative scope: [Chinese_can_fly.md](../teams/Chinese_can_fly.md), requirem
 - Campaign and Infinite Mode observe ship X and score on the `RunSession` active clock. Samples are placed at 0, 100, 200… milliseconds; countdowns, inactive segments and ending animations do not advance recording. A Campaign session and recorder survive stage transitions.
 - For a delayed frame, X is linearly interpolated between observations. Score uses the last observed value until a new score is observed; it does not invent an earlier kill time. The completed record retains the exact final score and active duration, including any final partial sampling interval.
 - Only an accepted completed run with a strictly higher score for its own mode submits a replacement ghost. Ties, lower scores, duplicate completions and abandoned sessions do not replace it. Survival Challenge has no regular RunSession and remains excluded.
+- A ghost is returned only while its score matches that mode's highest known completed score. If a higher-scoring run has no usable recording (including sampling overflow), the old ghost is disabled immediately and after restart. Intermediate scores do not restore it; a later strictly higher best with a valid recording can. Tied runs leave the original best ghost valid. Files are retained rather than deleted.
+- If the profile saves a new best but its ghost write fails, the matching in-memory track remains usable for that process. After restart, the old on-disk track is disabled against the saved mode best. Valid standalone ghost files remain evidence of a best score when the profile has no corresponding record; a higher profile best always takes precedence. Each mode is checked independently.
 - `RunRecord.mode` is an optional addition to the version-1 profile. Legacy entries load as `UNKNOWN`; their scores and existing combined ranking/personal-best behavior stay intact. Their mode cannot be reconstructed. The first explicitly tagged completion establishes that mode's baseline.
 - Ghost data is separate from the profile. `GhostStore` validates a temporary versioned binary file before replacement and preserves a valid prior file as `.bak`, or quarantines corrupt input. Missing/corrupt input disables the relevant ghost and logs a warning. Writing uses the existing background writer. Ghost failure does not block normal records.
 - Recording is bounded at 360,000 samples (10 hours at 100 ms). Exceeding the bound disables that run's ghost submission; normal completion remains available.
@@ -30,6 +32,7 @@ No Jira task is marked done by this document. Automated/off-screen checks do not
 | Layer | Reproduction | Coverage / gap |
 | --- | --- | --- |
 | Ghost logic and storage | `./gradlew test --tests '*GhostRecordingTest'` | Interval boundaries, delayed frames, pauses, stage timeline, strict mode bests, restart, legacy profiles, duplicates, abandonment, corrupt/missing files, write failure, bounded recording |
+| Best-ghost validity | `./gradlew test --tests '*GhostBestValidityTest'` | Both modes: overflow after a prior best, stale-file preservation, profile-save/ghost-write failure and restart, intermediate scores, mode isolation and recovery on a later valid best |
 | Screen integration | `./gradlew test --tests '*GhostGameplayTest'` | Actual Campaign/Infinite update hooks, countdown exclusion, natural ending, Escape, and late-event rejection; headless/off-screen execution |
 | Existing records/gameplay | `./gradlew testRecords` | RecordsSmokeTest, GameplayIntegrationTest and GameScreenWavesTest; existing records navigation/rendering and collision paths |
 | Whole repository | `./gradlew check jar` | All JUnit tests, registered standalone suites, Spotless, JaCoCo and packaging |
@@ -80,3 +83,11 @@ git diff --check: passed
 ```
 
 The skipped case is `JsonLevelWriterTest.rejectsDirectoryAndSymbolicLinkTargets`, an existing environment-dependent symbolic-link test. The first offline full run could not produce coverage because its JaCoCo report dependencies were absent; after downloading them, the complete final offline run above passed. No manual full-game or external joint-integration result is claimed.
+
+## Stale-ghost review follow-up (2026-12-01)
+
+Addressed the stale-best case from [the PR #21 review](https://github.com/clover0409/Invaders-SDP-24592/pull/21#pullrequestreview-6117119262). All four new `GhostBestValidityTest` cases failed against `b021f89` before the fix, reproducing recording-overflow and profile-save/ghost-write-failure scenarios for both modes. After filtering `getGhost(mode)` against the current mode best, all four pass, including restart, intermediate scores, preservation of the old files and recovery with a later valid best.
+
+Full verification: `gradlew.bat --offline --no-daemon check jar --console=plain` passed on JDK 17: 454 JUnit cases discovered, 453 passed, 1 existing symbolic-link case skipped, 0 failures/errors; all 32 standalone suites, Spotless, JaCoCo reporting and JAR packaging passed. `git diff --check` passed.
+
+This follow-up does not resolve the separate KAN-27 storage-format coordination or KAN-28 HUD/rendering handoff described above, and adds no claim of full-game or joint-team acceptance.
