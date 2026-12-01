@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,11 @@ import java.util.concurrent.ThreadFactory;
 
 /** Coordinates run records, achievements, notifications, and local saving. */
 public final class RecordsService {
+    /** KAN-31: later style achievements and hidden titles do not change this milestone. */
+    private static final Set<Achievement> COMPLETIONIST_PREREQUISITES = Collections.unmodifiableSet(
+            EnumSet.of(Achievement.FIRST_RUN, Achievement.FIRST_ENEMY,
+                    Achievement.TWENTY_ENEMIES, Achievement.SIXTY_SECONDS,
+                    Achievement.BEAT_HIGH_SCORE, Achievement.SURVIVAL_CHALLENGE));
     private final ProfileStore store;
     private final ExecutorService writer;
     private final Map<String, RunRecord> records = new LinkedHashMap<String, RunRecord>();
@@ -56,6 +62,16 @@ public final class RecordsService {
                     + exception.getMessage();
         }
         this.loadWarning = this.store.getLoadWarning();
+        // Existing profiles may already contain every prerequisite from an older build.
+        if (!this.writesBlocked && !this.unlockTimes.isEmpty()) {
+            long latestPrerequisiteTime = 0;
+            for (Achievement prerequisite : COMPLETIONIST_PREREQUISITES) {
+                Long unlockedAt = this.unlockTimes.get(prerequisite.getId());
+                if (unlockedAt != null)
+                    latestPrerequisiteTime = Math.max(latestPrerequisiteTime, unlockedAt.longValue());
+            }
+            unlockCompletionist(latestPrerequisiteTime, false);
+        }
     }
 
     public synchronized void startRun(final String runId) {
@@ -125,13 +141,49 @@ public final class RecordsService {
                 firstRun ? OptionalInt.empty() : OptionalInt.of(previousBest)));
     }
 
+    /** Saves a challenge victory without adding a regular run or gameplay notification. */
+    public synchronized boolean completeSurvivalChallenge() {
+        return completeSurvivalChallengeWithUnlocks().contains(Achievement.SURVIVAL_CHALLENGE);
+    }
+
+    /** Returns only this victory's unlocks, leaving regular-run feedback untouched. */
+    public synchronized List<Achievement> completeSurvivalChallengeWithUnlocks() {
+        if (this.closed) return Collections.emptyList();
+        boolean hadCompletionist = this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId());
+        List<Achievement> unlocked = new ArrayList<Achievement>();
+        if (unlock(Achievement.SURVIVAL_CHALLENGE, System.currentTimeMillis(), false))
+            unlocked.add(Achievement.SURVIVAL_CHALLENGE);
+        if (!hadCompletionist && this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId()))
+            unlocked.add(Achievement.ALL_ACHIEVEMENTS);
+        return Collections.unmodifiableList(unlocked);
+    }
+
     private void unlock(final Achievement achievement, final long timeMillis) {
+        unlock(achievement, timeMillis, true);
+    }
+
+    private boolean unlock(final Achievement achievement, final long timeMillis,
+            final boolean duringRun) {
         if (this.unlockTimes.containsKey(achievement.getId()))
-            return;
+            return false;
         this.unlockTimes.put(achievement.getId(), Long.valueOf(timeMillis));
-        this.currentRunUnlocks.add(achievement);
-        this.notifications.addLast(achievement);
+        if (duringRun) {
+            this.currentRunUnlocks.add(achievement);
+            this.notifications.addLast(achievement);
+        }
+        if (achievement != Achievement.ALL_ACHIEVEMENTS)
+            unlockCompletionist(timeMillis, duringRun);
         enqueueSave();
+        return true;
+    }
+
+    private void unlockCompletionist(final long timeMillis, final boolean duringRun) {
+        if (this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId())) return;
+        for (Achievement achievement : COMPLETIONIST_PREREQUISITES) {
+            if (!this.unlockTimes.containsKey(achievement.getId()))
+                return;
+        }
+        unlock(Achievement.ALL_ACHIEVEMENTS, timeMillis, duringRun);
     }
 
 
@@ -192,6 +244,20 @@ public final class RecordsService {
 
     public synchronized Long getUnlockTime(final Achievement achievement) {
         return this.unlockTimes.get(achievement.getId());
+    }
+
+    /** Counts Completionist prerequisites, excluding the meta-achievement itself. */
+    public synchronized int getCompletionistProgress() {
+        int earned = 0;
+        for (Achievement achievement : COMPLETIONIST_PREREQUISITES) {
+            if (this.unlockTimes.containsKey(achievement.getId()))
+                earned++;
+        }
+        return earned;
+    }
+
+    public static int getCompletionistTarget() {
+        return COMPLETIONIST_PREREQUISITES.size();
     }
 
     public synchronized int getRecordCount() { return this.records.size(); }
