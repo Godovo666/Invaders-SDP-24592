@@ -1,12 +1,15 @@
 package records;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +24,13 @@ import java.util.concurrent.ThreadFactory;
 
 /** Coordinates run records, achievements, notifications, and local saving. */
 public final class RecordsService {
+    /** KAN-31: later style achievements and hidden titles do not change this milestone. */
+    private static final Set<Achievement> COMPLETIONIST_PREREQUISITES = Collections.unmodifiableSet(
+            EnumSet.of(Achievement.FIRST_RUN, Achievement.FIRST_ENEMY,
+                    Achievement.TWENTY_ENEMIES, Achievement.SIXTY_SECONDS,
+                    Achievement.BEAT_HIGH_SCORE, Achievement.SURVIVAL_CHALLENGE));
+    // A sample line uses at most 38 UTF-8 bytes, including its index, signed ints and CRLF.
+    private static final long MAX_GHOST_FILE_BYTES = 38L * GhostTrack.MAX_SAMPLES + 64 * 1024;
     private final ProfileStore store;
     private final GhostStore ghostStore;
     private final Map<RunMode, GhostTrack> ghosts = new java.util.EnumMap<>(RunMode.class);
@@ -40,14 +50,14 @@ public final class RecordsService {
     private long saveRevision;
 
     public RecordsService(final Path file) {
+        this(file, new GhostStore(file.toAbsolutePath().getParent()));
+    }
+
+    RecordsService(final Path file, final GhostStore ghostStore) {
         this.store = new ProfileStore(file);
-        this.ghostStore = new GhostStore(file);
+        this.ghostStore = ghostStore;
         for (RunMode mode : new RunMode[] { RunMode.CAMPAIGN, RunMode.INFINITE }) {
-            try { this.ghostStore.load(mode).ifPresent(track -> this.ghosts.put(mode, track)); }
-            catch (IOException exception) {
-                this.ghostWarning = "Ghost disabled for " + mode + ": " + exception.getMessage();
-                java.util.logging.Logger.getLogger(RecordsService.class.getName()).warning(this.ghostWarning);
-            }
+            loadGhost(file, mode);
         }
 		this.writer = Executors.newSingleThreadExecutor(new ThreadFactory() {
 			public Thread newThread(final Runnable runnable) {
@@ -67,6 +77,41 @@ public final class RecordsService {
                     + exception.getMessage();
         }
         this.loadWarning = this.store.getLoadWarning();
+        // Existing profiles may already contain every prerequisite from an older build.
+        if (!this.writesBlocked && !this.unlockTimes.isEmpty()) {
+            long latestPrerequisiteTime = 0;
+            for (Achievement prerequisite : COMPLETIONIST_PREREQUISITES) {
+                Long unlockedAt = this.unlockTimes.get(prerequisite.getId());
+                if (unlockedAt != null)
+                    latestPrerequisiteTime = Math.max(latestPrerequisiteTime, unlockedAt.longValue());
+            }
+            unlockCompletionist(latestPrerequisiteTime, false);
+        }
+    }
+
+    private void loadGhost(final Path profile, final RunMode mode) {
+        try {
+            GhostTrack track = readGhost(profile, mode);
+            if (track == null || track.getSampleCount() == 0)
+                throw new IOException("Ghost has no usable samples.");
+            this.ghosts.put(mode, track);
+        } catch (NoSuchFileException missing) {
+            // Neither storage format has a recording yet.
+        } catch (IOException exception) {
+            this.ghostWarning = "Ghost disabled for " + mode + ": " + exception.getMessage();
+            java.util.logging.Logger.getLogger(RecordsService.class.getName()).warning(this.ghostWarning);
+        }
+    }
+
+    private GhostTrack readGhost(final Path profile, final RunMode mode) throws IOException {
+        GhostTrack.Mode ghostMode = mode.ghostMode();
+        try {
+            if (Files.size(this.ghostStore.fileFor(ghostMode)) > MAX_GHOST_FILE_BYTES)
+                throw new IOException("Ghost file exceeds the size limit.");
+        } catch (NoSuchFileException missing) {
+            return LegacyGhostReader.read(profile, mode);
+        }
+        return this.ghostStore.load(ghostMode).orElse(null);
     }
 
     public synchronized void startRun(final String runId) {
@@ -125,8 +170,13 @@ public final class RecordsService {
         if (this.closed || record == null || this.records.containsKey(record.getRunId()))
             return Optional.empty();
         GhostTrack candidate = ghost.orElse(null);
-        if (candidate != null && candidate.getRun() != record)
-            throw new IllegalArgumentException("Ghost must belong to this exact completed record.");
+        if (candidate != null && (record.getMode() == RunMode.UNKNOWN
+                || candidate.getMode() != record.getMode().ghostMode()
+                || !candidate.getRunId().equals(record.getRunId())
+                || candidate.getFinalScore() != record.getScore()
+                || candidate.getSampleCount() == 0
+                || candidate.getDurationMillis() > record.getActiveDurationMillis()))
+            throw new IllegalArgumentException("Ghost must match the completed record.");
         if (candidate != null && !record.getRunId().equals(this.activeRunId))
             return Optional.empty();
         OptionalInt modeBest = getHighestScore(record.getMode());
@@ -147,7 +197,7 @@ public final class RecordsService {
         if (candidate != null && (!modeBest.isPresent() || record.getScore() > modeBest.getAsInt())) {
             this.ghosts.put(record.getMode(), candidate);
             if (!this.writesBlocked) this.writer.execute(() -> {
-                try { this.ghostStore.write(candidate); }
+                try { this.ghostStore.save(candidate); }
                 catch (IOException exception) {
                     this.ghostWarning = "Ghost save failed; records are unaffected: " + exception.getMessage();
                     java.util.logging.Logger.getLogger(RecordsService.class.getName()).warning(this.ghostWarning);
@@ -158,13 +208,49 @@ public final class RecordsService {
                 firstRun ? OptionalInt.empty() : OptionalInt.of(previousBest)));
     }
 
+    /** Saves a challenge victory without adding a regular run or gameplay notification. */
+    public synchronized boolean completeSurvivalChallenge() {
+        return completeSurvivalChallengeWithUnlocks().contains(Achievement.SURVIVAL_CHALLENGE);
+    }
+
+    /** Returns only this victory's unlocks, leaving regular-run feedback untouched. */
+    public synchronized List<Achievement> completeSurvivalChallengeWithUnlocks() {
+        if (this.closed) return Collections.emptyList();
+        boolean hadCompletionist = this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId());
+        List<Achievement> unlocked = new ArrayList<Achievement>();
+        if (unlock(Achievement.SURVIVAL_CHALLENGE, System.currentTimeMillis(), false))
+            unlocked.add(Achievement.SURVIVAL_CHALLENGE);
+        if (!hadCompletionist && this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId()))
+            unlocked.add(Achievement.ALL_ACHIEVEMENTS);
+        return Collections.unmodifiableList(unlocked);
+    }
+
     private void unlock(final Achievement achievement, final long timeMillis) {
+        unlock(achievement, timeMillis, true);
+    }
+
+    private boolean unlock(final Achievement achievement, final long timeMillis,
+            final boolean duringRun) {
         if (this.unlockTimes.containsKey(achievement.getId()))
-            return;
+            return false;
         this.unlockTimes.put(achievement.getId(), Long.valueOf(timeMillis));
-        this.currentRunUnlocks.add(achievement);
-        this.notifications.addLast(achievement);
+        if (duringRun) {
+            this.currentRunUnlocks.add(achievement);
+            this.notifications.addLast(achievement);
+        }
+        if (achievement != Achievement.ALL_ACHIEVEMENTS)
+            unlockCompletionist(timeMillis, duringRun);
         enqueueSave();
+        return true;
+    }
+
+    private void unlockCompletionist(final long timeMillis, final boolean duringRun) {
+        if (this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId())) return;
+        for (Achievement achievement : COMPLETIONIST_PREREQUISITES) {
+            if (!this.unlockTimes.containsKey(achievement.getId()))
+                return;
+        }
+        unlock(Achievement.ALL_ACHIEVEMENTS, timeMillis, duringRun);
     }
 
 
@@ -213,7 +299,7 @@ public final class RecordsService {
     public synchronized OptionalInt getHighestScore(final RunMode mode) {
         GhostTrack saved = this.ghosts.get(mode);
         OptionalInt best = saved == null ? OptionalInt.empty()
-                : OptionalInt.of(saved.getRun().getScore());
+                : OptionalInt.of(saved.getFinalScore());
         for (RunRecord run : this.records.values()) {
             if (run.getMode() == mode && (!best.isPresent() || run.getScore() > best.getAsInt()))
                 best = OptionalInt.of(run.getScore());
@@ -224,7 +310,7 @@ public final class RecordsService {
     /** Never expose an older ghost after a higher mode best loses its recording. */
     public synchronized Optional<GhostTrack> getGhost(final RunMode mode) {
         GhostTrack ghost = this.ghosts.get(mode);
-        if (ghost == null || ghost.getRun().getScore() != getHighestScore(mode).orElseThrow())
+        if (ghost == null || ghost.getFinalScore() != getHighestScore(mode).orElseThrow())
             return Optional.empty();
         return Optional.of(ghost);
     }
@@ -247,6 +333,20 @@ public final class RecordsService {
 
     public synchronized Long getUnlockTime(final Achievement achievement) {
         return this.unlockTimes.get(achievement.getId());
+    }
+
+    /** Counts Completionist prerequisites, excluding the meta-achievement itself. */
+    public synchronized int getCompletionistProgress() {
+        int earned = 0;
+        for (Achievement achievement : COMPLETIONIST_PREREQUISITES) {
+            if (this.unlockTimes.containsKey(achievement.getId()))
+                earned++;
+        }
+        return earned;
+    }
+
+    public static int getCompletionistTarget() {
+        return COMPLETIONIST_PREREQUISITES.size();
     }
 
     public synchronized int getRecordCount() { return this.records.size(); }

@@ -11,7 +11,7 @@ Authoritative scope: [Chinese_can_fly.md](../teams/Chinese_can_fly.md), requirem
 - A ghost is returned only while its score matches that mode's highest known completed score. If a higher-scoring run has no usable recording (including sampling overflow), the old ghost is disabled immediately and after restart. Intermediate scores do not restore it; a later strictly higher best with a valid recording can. Tied runs leave the original best ghost valid. Files are retained rather than deleted.
 - If the profile saves a new best but its ghost write fails, the matching in-memory track remains usable for that process. After restart, the old on-disk track is disabled against the saved mode best. Valid standalone ghost files remain evidence of a best score when the profile has no corresponding record; a higher profile best always takes precedence. Each mode is checked independently.
 - `RunRecord.mode` is an optional addition to the version-1 profile. Legacy entries load as `UNKNOWN`; their scores and existing combined ranking/personal-best behavior stay intact. Their mode cannot be reconstructed. The first explicitly tagged completion establishes that mode's baseline.
-- Ghost data is separate from the profile. `GhostStore` validates a temporary versioned binary file before replacement and preserves a valid prior file as `.bak`, or quarantines corrupt input. Missing/corrupt input disables the relevant ghost and logs a warning. Writing uses the existing background writer. Ghost failure does not block normal records.
+- Ghost data is separate from the profile. The shared KAN-27 `GhostStore` validates a temporary versioned properties file before replacement. Invalid input is left on disk, and a failed replacement retains the previous recording. The records service rejects empty and oversized files before exposing a recording and keeps ghost writes on the existing background writer.
 - Recording is bounded at 360,000 samples (10 hours at 100 ms). Exceeding the bound disables that run's ghost submission; normal completion remains available.
 - Screen listeners ignore enemy-defeat events during ending/abandonment. Existing service deduplication still rejects repeated IDs, wrong runs, and events arriving after completion.
 
@@ -60,8 +60,8 @@ Joint acceptance should cover a normal enemy, special ship, each Boss path and n
 
 ## Storage and rendering handoff
 
-- **KAN-27 (storage owner):** `GhostStore` is the concrete persistence boundary needed to make sampling submission usable. Review/adapt its versioned binary format and failure behavior with the storage owner before merging competing storage work. Paths are `<profile filename>.ghost-CAMPAIGN.bin` and `.ghost-INFINITE.bin` alongside the profile; the profile filename itself is not changed.
-- **KAN-28 (renderer/HUD owner):** `RecordsService.getGhost(RunMode)` returns an immutable optional track, `GhostTrack.getSamples()` exposes `(activeMillis, x, score)`, and `getRun()` exposes final score/duration/mode. Playback must use the current RunSession active clock; after the recorded run ends, compare with its final score. No collision/shooting entity is created by this PR. Rendering, HUD placement and visual acceptance remain with KAN-28.
+- **KAN-27 (storage owner):** This branch uses the `GhostStore` and `GhostTrack` from PR #17. Files are `ghost-campaign.properties` and `ghost-infinite.properties` alongside the profile. `RunMode` still identifies modes in run history and maps to `GhostTrack.Mode` at the ghost boundary. If the properties file is missing, the service can read a valid binary preview recording within the shared sample limit. New recordings always use properties, and preview files stay on disk.
+- **KAN-28 (renderer/HUD owner):** `RecordsService.getGhost(RunMode)` returns an immutable optional track. Use `sampleIndexAt(activeMillis)`, `getPosition(index)`, `scoreAt(activeMillis)`, and `isFinishedAt(activeMillis)` on the current RunSession active clock. Rendering, HUD placement and visual acceptance remain with KAN-28.
 - **KAN-25/29/30:** gameplay event additions, style achievements/profile-v2 migration, paging and run-report display remain separate tasks. Preserve the optional mode metadata when evolving the profile format.
 
 Non-author PR review, actual full-run play and counterpart confirmation are required before treating the corresponding tasks as fully accepted.
@@ -90,4 +90,4 @@ Addressed the stale-best case from [the PR #21 review](https://github.com/clover
 
 Full verification: `gradlew.bat --offline --no-daemon check jar --console=plain` passed on JDK 17: 454 JUnit cases discovered, 453 passed, 1 existing symbolic-link case skipped, 0 failures/errors; all 32 standalone suites, Spotless, JaCoCo reporting and JAR packaging passed. `git diff --check` passed.
 
-This follow-up does not resolve the separate KAN-27 storage-format coordination or KAN-28 HUD/rendering handoff described above, and adds no claim of full-game or joint-team acceptance.
+The KAN-28 HUD/rendering handoff and full-game acceptance remain pending.

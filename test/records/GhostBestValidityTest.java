@@ -25,7 +25,7 @@ class GhostBestValidityTest {
             RunSession longRun = new RunSession("overflow", mode);
             longRun.startActiveSegment(0);
             longRun.sampleGhost(0, 10, 0);
-            long end = TimeUnit.MILLISECONDS.toNanos(GhostTrack.MAX_SAMPLES * GhostTrack.INTERVAL_MILLIS);
+            long end = TimeUnit.MILLISECONDS.toNanos(GhostTrack.MAX_SAMPLES * GhostTrack.SAMPLE_INTERVAL_MILLIS);
             longRun.sampleGhost(end, 20, 2000);
             longRun.stopActiveSegment(end);
             RunRecord best = longRun.finish(2000, 1, 2);
@@ -34,11 +34,11 @@ class GhostBestValidityTest {
             assertTrue(service.completeRunWithComparison(best, longRun.getGhostTrack()).isPresent());
             assertEquals(2000, service.getHighestScore(mode).orElseThrow());
             assertTrue(service.getGhost(mode).isEmpty(), "Old ghost must not stand in for the higher unrecorded best");
-            assertEquals("other", service.getGhost(other).orElseThrow().getRun().getRunId());
+            assertEquals("other", service.getGhost(other).orElseThrow().getRunId());
         } finally { service.close(); }
 
-        GhostStore store = new GhostStore(profile);
-        assertEquals("old", store.load(mode).orElseThrow().getRun().getRunId(), "Preserve the old file");
+        GhostStore store = new GhostStore(directory);
+        assertEquals("old", store.load(mode.ghostMode()).orElseThrow().getRunId(), "Preserve the old file");
         RecordsService reopened = new RecordsService(profile);
         try {
             assertTrue(reopened.getGhost(mode).isEmpty(), "Restart must not resurrect the stale file");
@@ -46,12 +46,12 @@ class GhostBestValidityTest {
             assertTrue(reopened.getGhost(mode).isEmpty(), "An intermediate score must not restore an outdated ghost");
             assertEquals(2000, reopened.getHighestScore(mode).orElseThrow());
             complete(reopened, track("new-best", mode, 2500));
-            assertEquals("new-best", reopened.getGhost(mode).orElseThrow().getRun().getRunId());
-            assertEquals("other", reopened.getGhost(other).orElseThrow().getRun().getRunId());
+            assertEquals("new-best", reopened.getGhost(mode).orElseThrow().getRunId());
+            assertEquals("other", reopened.getGhost(other).orElseThrow().getRunId());
         } finally { reopened.close(); }
         RecordsService finalReload = new RecordsService(profile);
         try {
-            assertEquals("new-best", finalReload.getGhost(mode).orElseThrow().getRun().getRunId());
+            assertEquals("new-best", finalReload.getGhost(mode).orElseThrow().getRunId());
         } finally { finalReload.close(); }
     }
 
@@ -62,22 +62,19 @@ class GhostBestValidityTest {
         RecordsService initial = new RecordsService(profile);
         try { complete(initial, track("old", mode, 1000)); }
         finally { initial.close(); }
-        Path ghostFile = new GhostStore(profile).path(mode);
+        Path ghostFile = new GhostStore(directory).fileFor(mode.ghostMode());
         byte[] originalGhost = Files.readAllBytes(ghostFile);
-        // A nonempty backup directory makes the replacement fail on Windows and POSIX.
-        Path backupBlocker = Path.of(ghostFile + ".bak");
-        Files.createDirectory(backupBlocker);
-        Files.writeString(backupBlocker.resolve("keep"), "preserve");
-
-        RecordsService service = new RecordsService(profile);
+        GhostStore failingStore = new GhostStore(directory, (source, target) -> {
+            throw new java.io.IOException("Simulated ghost replacement failure.");
+        });
+        RecordsService service = new RecordsService(profile, failingStore);
         try {
             complete(service, track("new-best", mode, 2000));
-            assertEquals("new-best", service.getGhost(mode).orElseThrow().getRun().getRunId(),
+            assertEquals("new-best", service.getGhost(mode).orElseThrow().getRunId(),
                     "The matching in-memory recording is usable for the current session");
         } finally { service.close(); }
         assertNotNull(service.getGhostWarning());
         assertArrayEquals(originalGhost, Files.readAllBytes(ghostFile));
-        assertEquals("preserve", Files.readString(backupBlocker.resolve("keep")));
         assertTrue(new ProfileStore(profile).load().getRecords().stream()
                 .anyMatch(run -> run.getRunId().equals("new-best") && run.getScore() == 2000),
                 "The profile must contain the new best even though ghost storage failed");
@@ -98,13 +95,13 @@ class GhostBestValidityTest {
     }
 
     private static void complete(final RecordsService service, final GhostTrack track) {
-        service.startRun(track.getRun().getRunId());
-        assertTrue(service.completeRunWithComparison(track.getRun(), Optional.of(track)).isPresent());
+        RunMode mode = RunMode.valueOf(track.getMode().name());
+        RunRecord run = new RunRecord(track.getRunId(), track.getFinalScore(), 1, 100, 1, mode);
+        service.startRun(run.getRunId());
+        assertTrue(service.completeRunWithComparison(run, Optional.of(track)).isPresent());
     }
 
     private static GhostTrack track(final String id, final RunMode mode, final int score) {
-        RunRecord run = new RunRecord(id, score, 1, 100, 1, mode);
-        return new GhostTrack(run, java.util.List.of(new GhostTrack.Sample(0, 10, 0),
-                new GhostTrack.Sample(100, 20, score)));
+        return new GhostTrack(mode.ghostMode(), id, score, new int[] {10, 20}, new int[] {0, score});
     }
 }

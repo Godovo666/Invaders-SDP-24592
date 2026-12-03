@@ -8,7 +8,6 @@ import engine.GameState;
 import event.EnemyDefeatedEvent;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import records.*;
@@ -39,8 +38,7 @@ class GhostGameplayTest {
             assertNull(service.getUnlockTime(Achievement.FIRST_ENEMY));
             game.update();
             RunRecord run = session.finish(0, 0, 1);
-            List<GhostTrack.Sample> samples = session.getGhostTrack().orElseThrow().getSamples();
-            assertTrue(samples.size() >= 3);
+            assertTrue(session.getGhostTrack().orElseThrow().getSampleCount() >= 3);
             assertEquals(RunMode.CAMPAIGN, run.getMode());
             assertTrue(service.completeRunWithComparison(run, session.getGhostTrack()).isPresent());
             assertTrue(service.getGhost(RunMode.CAMPAIGN).isPresent());
@@ -101,7 +99,7 @@ class GhostGameplayTest {
             game.update();
             assertEquals(end, session.getActiveDurationMillis(System.nanoTime()));
             RunRecord run = session.finish(0, 0, 1);
-            assertTrue(session.getGhostTrack().orElseThrow().getSamples().size() >= 3);
+            assertTrue(session.getGhostTrack().orElseThrow().getSampleCount() >= 3);
             assertTrue(service.completeRunWithComparison(run, session.getGhostTrack()).isPresent());
             assertTrue(service.getGhost(RunMode.INFINITE).isPresent());
         } finally { global.set(null, previous); service.close(); }

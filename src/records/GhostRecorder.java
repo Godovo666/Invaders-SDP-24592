@@ -6,7 +6,9 @@ import java.util.Optional;
 
 /** Samples a RunSession's active clock; paused time never advances this clock. */
 public final class GhostRecorder {
-    private final List<GhostTrack.Sample> samples = new ArrayList<>();
+    private record Sample(int x, int score) {}
+
+    private final List<Sample> samples = new ArrayList<>();
     private long previousMillis;
     private int previousX;
     private int previousScore;
@@ -20,9 +22,9 @@ public final class GhostRecorder {
             // Callers establish the observation at the start of active play.
             if (activeMillis != 0)
                 throw new IllegalArgumentException("First observation must be at active time zero.");
-            this.samples.add(new GhostTrack.Sample(0, x, score));
+            this.samples.add(new Sample(x, score));
         } else {
-            long next = this.samples.size() * GhostTrack.INTERVAL_MILLIS;
+            long next = this.samples.size() * GhostTrack.SAMPLE_INTERVAL_MILLIS;
             while (next <= activeMillis) {
                 if (this.samples.size() == GhostTrack.MAX_SAMPLES) {
                     this.overflow = true;
@@ -34,8 +36,8 @@ public final class GhostRecorder {
                         / (activeMillis - this.previousMillis);
                 int sampledX = (int) Math.round(this.previousX + ((double) x - this.previousX) * fraction);
                 int sampledScore = next == activeMillis ? score : this.previousScore;
-                this.samples.add(new GhostTrack.Sample(next, sampledX, sampledScore));
-                next += GhostTrack.INTERVAL_MILLIS;
+                this.samples.add(new Sample(sampledX, sampledScore));
+                next += GhostTrack.SAMPLE_INTERVAL_MILLIS;
             }
         }
         this.previousMillis = activeMillis;
@@ -44,7 +46,16 @@ public final class GhostRecorder {
     }
 
     public Optional<GhostTrack> finish(final RunRecord run) {
-        return this.overflow || this.samples.isEmpty() || run.getMode() == RunMode.UNKNOWN
-                ? Optional.empty() : Optional.of(new GhostTrack(run, this.samples));
+        if (this.overflow || this.samples.isEmpty() || run.getMode() == RunMode.UNKNOWN)
+            return Optional.empty();
+        int[] positions = new int[this.samples.size()];
+        int[] scores = new int[this.samples.size()];
+        for (int i = 0; i < this.samples.size(); i++) {
+            Sample sample = this.samples.get(i);
+            positions[i] = sample.x();
+            scores[i] = sample.score();
+        }
+        return Optional.of(new GhostTrack(run.getMode().ghostMode(), run.getRunId(),
+                run.getScore(), positions, scores));
     }
 }
