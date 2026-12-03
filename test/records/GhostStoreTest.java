@@ -174,7 +174,7 @@ class GhostStoreTest {
     void largestPossibleTrackStaysUnderTheSizeLimit() throws Exception {
         int[] positions = new int[GhostTrack.MAX_SAMPLES];
         int[] scores = new int[GhostTrack.MAX_SAMPLES];
-        Arrays.fill(positions, Integer.MIN_VALUE);
+        Arrays.fill(positions, Integer.MAX_VALUE);
         Arrays.fill(scores, Integer.MIN_VALUE);
         GhostTrack largest = new GhostTrack(GhostTrack.Mode.INFINITE, "largest", Integer.MIN_VALUE,
                 positions, scores);
@@ -212,6 +212,50 @@ class GhostStoreTest {
         assertEquals(42, track.getPosition(track.sampleIndexAt(10_000L)));
         assertEquals(0, track.scoreAt(0L));
         assertEquals(70, track.scoreAt(1L));
+    }
+
+    @Test
+    void saveAfterCloseReturnsAFailedFutureInsteadOfThrowing() throws Exception {
+        GhostStore store = new GhostStore(this.directory);
+        store.close();
+
+        CompletableFuture<Void> late = store.saveAsync(track(GhostTrack.Mode.CAMPAIGN, "late", 3));
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> late.get(10, TimeUnit.SECONDS));
+        assertTrue(failure.getCause() instanceof IllegalStateException, String.valueOf(failure.getCause()));
+        assertTrue(store.getLastError().startsWith("Ghost save skipped"), store.getLastError());
+        assertEquals(1, this.warnings.size());
+        assertFalse(Files.exists(store.fileFor(GhostTrack.Mode.CAMPAIGN)), "nothing is written after close");
+    }
+
+    @Test
+    void negativePositionIsRejectedWhenBuiltAndWhenLoaded() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> new GhostTrack(GhostTrack.Mode.INFINITE,
+                "negative", 10, new int[] { 5, -1 }, new int[] { 0, 10 }));
+
+        GhostStore store = new GhostStore(this.directory);
+        store.save(new GhostTrack(GhostTrack.Mode.INFINITE, "edge", 10, new int[] { 0, 7 }, new int[] { 0, 10 }));
+        assertTrue(store.load(GhostTrack.Mode.INFINITE).isPresent(), "x = 0 is the left edge, not invalid");
+
+        Path file = store.fileFor(GhostTrack.Mode.INFINITE);
+        String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        byte[] negative = text.replace("sample.1=7,", "sample.1=-7,").getBytes(StandardCharsets.UTF_8);
+        Files.write(file, negative);
+
+        assertEquals(Optional.empty(), store.load(GhostTrack.Mode.INFINITE));
+        assertEquals(1, this.warnings.size());
+        assertTrue(this.warnings.get(0).contains("Negative ghost position"), this.warnings.get(0));
+        assertArrayEquals(negative, Files.readAllBytes(file), "invalid ghost is left for inspection");
+    }
+
+    @Test
+    void finalScoreMayExceedTheLastSample() throws Exception {
+        GhostTrack track = new GhostTrack(GhostTrack.Mode.CAMPAIGN, "late-points", 150,
+                new int[] { 10, 20 }, new int[] { 0, 100 });
+        GhostStore store = new GhostStore(this.directory);
+        store.save(track);
+        assertEquals(Optional.of(track), store.load(GhostTrack.Mode.CAMPAIGN));
+        assertEquals(100, track.scoreAt(100L));
+        assertEquals(150, track.scoreAt(101L), "points after the last sample count once the run ends");
     }
 
     @Test

@@ -39,7 +39,12 @@ public final class GhostTrack {
     private final int[] scores;
 
     /**
-     * @param positions ship x coordinate at sample i (time i * 100 ms); at least one sample
+     * @param positions ship x coordinate at sample i (time i * 100 ms); at least one sample,
+     *                  none negative. The upper bound depends on the window width, which
+     *                  storage does not know, so renderers clamp x to their own screen.
+     * @param finalScore score when the run ended. It may differ from the last sample,
+     *                  because points scored after the last 100 ms sample are only in it;
+     *                  {@link #scoreAt} uses it once the run has finished.
      * @param scores    score at sample i; same length as {@code positions}
      * @throws IllegalArgumentException for an empty track, so playback never
      *         sees an index of -1
@@ -56,6 +61,9 @@ public final class GhostTrack {
             throw new IllegalArgumentException("a ghost needs at least one sample.");
         if (positions.length > MAX_SAMPLES)
             throw new IllegalArgumentException("too many samples.");
+        for (int position : positions)
+            if (position < 0)
+                throw new IllegalArgumentException("positions must not be negative.");
         this.mode = mode;
         this.runId = runId;
         this.finalScore = finalScore;

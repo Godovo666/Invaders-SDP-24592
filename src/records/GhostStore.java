@@ -17,6 +17,7 @@ import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -42,8 +43,8 @@ public final class GhostStore {
 
     /**
      * Largest ghost file that is read. The longest sample line,
-     * {@code sample.99999=-2147483648,-2147483648} plus a Windows line break,
-     * is 38 bytes; 40 bytes per sample plus 64 KiB for the comment and header
+     * {@code sample.99999=2147483647,-2147483648} plus a Windows line break,
+     * is 37 bytes; 40 bytes per sample plus 64 KiB for the comment and header
      * covers every file {@link #save} can write. Anything larger is rejected
      * before it is read into memory.
      */
@@ -115,18 +116,28 @@ public final class GhostStore {
         }
     }
 
-    /** Queues a write on the background thread; failures are logged and kept in {@link #getLastError()}. */
+    /**
+     * Queues a write on the background thread; failures are logged and kept in {@link #getLastError()}.
+     * After {@link #close()} the write is skipped and a failed future is returned instead of
+     * throwing, so a late save cannot crash the exit path.
+     */
     public CompletableFuture<Void> saveAsync(final GhostTrack track) {
-        return CompletableFuture.runAsync(() -> {
-            try {
-                save(track);
-                this.lastError = null;
-            } catch (IOException exception) {
-                this.lastError = "Ghost save failed; previous ghost was kept: " + exception.getMessage();
-                LOGGER.log(Level.WARNING, this.lastError);
-                throw new java.io.UncheckedIOException(exception);
-            }
-        }, this.writer);
+        try {
+            return CompletableFuture.runAsync(() -> {
+                try {
+                    save(track);
+                    this.lastError = null;
+                } catch (IOException exception) {
+                    this.lastError = "Ghost save failed; previous ghost was kept: " + exception.getMessage();
+                    LOGGER.log(Level.WARNING, this.lastError);
+                    throw new java.io.UncheckedIOException(exception);
+                }
+            }, this.writer);
+        } catch (RejectedExecutionException closed) {
+            this.lastError = "Ghost save skipped; the ghost store is already closed.";
+            LOGGER.log(Level.WARNING, this.lastError);
+            return CompletableFuture.failedFuture(new IllegalStateException(this.lastError, closed));
+        }
     }
 
     public String getLastError() { return this.lastError; }
@@ -195,6 +206,8 @@ public final class GhostStore {
             } catch (NumberFormatException exception) {
                 throw new IOException("Invalid ghost sample " + i, exception);
             }
+            if (positions[i] < 0)
+                throw new IOException("Negative ghost position at sample " + i);
         }
         try {
             return new GhostTrack(expectedMode, properties.getProperty("run.id"),
