@@ -14,17 +14,24 @@ public final class SurvivalResultScreen extends Screen {
     private final long survivedMillis;
     private final boolean survived;
     private final List<Achievement> achievements;
+    private final AccidentReport accidentReport;
     private boolean spaceWasDown;
     private boolean escapeWasDown;
 
     public SurvivalResultScreen(final int width, final int height, final int fps,
             final int score, final long survivedMillis, final boolean survived) {
-        this(width, height, fps, score, survivedMillis, survived, Collections.emptyList());
+        this(width, height, fps, score, survivedMillis, survived, Collections.emptyList(), null);
     }
 
     public SurvivalResultScreen(final int width, final int height, final int fps,
             final int score, final long survivedMillis, final boolean survived,
             final List<Achievement> achievements) {
+        this(width, height, fps, score, survivedMillis, survived, achievements, null);
+    }
+
+    public SurvivalResultScreen(final int width, final int height, final int fps,
+            final int score, final long survivedMillis, final boolean survived,
+            final List<Achievement> achievements, final AccidentReport accidentReport) {
         super(width, height, fps);
         this.score = score;
         this.survivedMillis = survivedMillis;
@@ -34,6 +41,7 @@ public final class SurvivalResultScreen extends Screen {
                 : Collections.emptyList();
         if (!this.achievements.isEmpty())
             AudioManager.playSFX("audio/sfx/achievement_unlock.wav");
+        this.accidentReport = survived ? null : accidentReport;
         this.spaceWasDown = inputManager.isKeyDown(KeyEvent.VK_SPACE);
         this.escapeWasDown = inputManager.isKeyDown(KeyEvent.VK_ESCAPE);
         AudioManager.playBGM(survived
@@ -54,6 +62,7 @@ public final class SurvivalResultScreen extends Screen {
         drawManager.drawSurvivalResult(this, this.score, this.survivedMillis,
                 this.survived, acceptsInput);
         drawManager.drawSurvivalAchievements(this, this.achievements);
+        drawManager.drawAccidentReport(this, this.accidentReport, this.height * 3 / 4);
         drawManager.completeDrawing(this);
 
         boolean spaceDown = inputManager.isKeyDown(KeyEvent.VK_SPACE);
