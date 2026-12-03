@@ -17,6 +17,10 @@ import java.util.UUID;
 
 /** Versioned UTF-8 profile storage with validation, backup, and atomic replace. */
 public final class ProfileStore {
+    /** Stored outside the indexed list so builds without this title still read the profile. */
+    private static final String PACIFIST_TITLE_TIME = "title.survival_pacifist.unlocked";
+    /** Upper bound for the indexed list; IDs from newer versions are kept, not rejected. */
+    private static final int MAX_ACHIEVEMENT_ENTRIES = 1000;
     private static final String VERSION = "1";
     private final Path file;
     private final Path backup;
@@ -80,14 +84,17 @@ public final class ProfileStore {
             properties.setProperty(prefix + "duration", Long.toString(record.getActiveDurationMillis()));
             properties.setProperty(prefix + "completed", Long.toString(record.getCompletionTimeMillis()));
         }
-        properties.setProperty("achievement.count",
-                Integer.toString(snapshot.getUnlockTimes().size()));
         index = 0;
         for (Map.Entry<String, Long> entry : snapshot.getUnlockTimes().entrySet()) {
+            if (Achievement.SURVIVAL_PACIFIST.getId().equals(entry.getKey())) {
+                properties.setProperty(PACIFIST_TITLE_TIME, Long.toString(entry.getValue()));
+                continue;
+            }
             String prefix = "achievement." + index++ + ".";
             properties.setProperty(prefix + "id", entry.getKey());
             properties.setProperty(prefix + "unlocked", Long.toString(entry.getValue()));
         }
+        properties.setProperty("achievement.count", Integer.toString(index));
 
         Path temporary = Files.createTempFile(parent, "profile-", ".tmp");
         boolean moved = false;
@@ -166,25 +173,36 @@ public final class ProfileStore {
                 throw new IOException("Invalid run record in profile.", exception);
             }
         }
-        int achievementCount = count(properties, "achievement.count",
-                Achievement.values().length);
+        int achievementCount = count(properties, "achievement.count", MAX_ACHIEVEMENT_ENTRIES);
         Map<String, Long> unlocked = new LinkedHashMap<String, Long>();
         for (int i = 0; i < achievementCount; i++) {
             String prefix = "achievement." + i + ".";
             String id = required(properties, prefix + "id");
-            if (Achievement.fromId(id) == null || unlocked.containsKey(id))
-                throw new IOException("Unknown or duplicate achievement ID.");
-            long time;
+            // Unknown IDs come from newer versions: keep them so a later save writes them back.
+            if (id.isEmpty() || unlocked.containsKey(id))
+                throw new IOException("Empty or duplicate achievement ID.");
+            unlocked.put(id, parseUnlockTime(required(properties, prefix + "unlocked")));
+        }
+        String titleTime = properties.getProperty(PACIFIST_TITLE_TIME);
+        if (titleTime != null && !unlocked.containsKey(Achievement.SURVIVAL_PACIFIST.getId())) {
             try {
-                time = Long.parseLong(required(properties, prefix + "unlocked"));
-            } catch (NumberFormatException exception) {
-                throw new IOException("Invalid achievement time.", exception);
+                unlocked.put(Achievement.SURVIVAL_PACIFIST.getId(), parseUnlockTime(titleTime));
+            } catch (IOException ignored) {
+                // A damaged optional title is dropped; records and standard achievements still load.
             }
-            if (time <= 0)
-                throw new IOException("Invalid achievement time.");
-            unlocked.put(id, Long.valueOf(time));
         }
         return new ProfileSnapshot(records, unlocked);
+    }
+
+    private static long parseUnlockTime(final String value) throws IOException {
+        try {
+            long time = Long.parseLong(value);
+            if (time <= 0)
+                throw new IOException("Invalid achievement time.");
+            return time;
+        } catch (NumberFormatException exception) {
+            throw new IOException("Invalid achievement time.", exception);
+        }
     }
 
     private static int count(final Properties properties, final String key,

@@ -229,7 +229,7 @@ public class InfiniteGameScreen extends Screen {
 		if (hasSurvived()) {
 			this.gameOver = true;
 			if (this.survivalRecordsService != null)
-				this.survivalUnlocks = this.survivalRecordsService.completeSurvivalChallengeWithUnlocks();
+				this.survivalUnlocks = this.survivalRecordsService.completeSurvivalChallengeWithUnlocks(this.bulletsShot);
 			this.isRunning = false;
 			return;
 		}

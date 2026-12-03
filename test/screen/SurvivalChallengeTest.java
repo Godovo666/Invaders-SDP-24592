@@ -69,9 +69,24 @@ class SurvivalChallengeTest {
         assertNull(challenge.getAccidentReport());
         assertEquals(60_000, challenge.getSurvivalElapsedMillis());
         assertEquals(1, challenge.getGameState().getLivesRemaining());
-        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE), challenge.getSurvivalUnlocks());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.SURVIVAL_PACIFIST),
+                challenge.getSurvivalUnlocks(), "No shots were fired, so the hidden title unlocks too");
         assertEquals(0, records.getRecordCount());
         assertNull(records.getUnlockTime(Achievement.ALL_ACHIEVEMENTS));
+    }
+
+    @Test
+    void firingAnyShotDuringTheClearWithholdsTheHiddenTitle() throws Exception {
+        InfiniteGameScreen challenge = newChallenge();
+        startGameplay(challenge);
+        Field shots = InfiniteGameScreen.class.getDeclaredField("bulletsShot");
+        shots.setAccessible(true);
+        shots.setInt(challenge, 1);
+        advance(60_000);
+        challenge.update();
+        assertTrue(challenge.hasSurvived());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE), challenge.getSurvivalUnlocks());
+        assertNull(records.getUnlockTime(Achievement.SURVIVAL_PACIFIST));
     }
 
     @Test
@@ -224,8 +239,8 @@ class SurvivalChallengeTest {
         startGameplay(challenge);
         advance(60_000);
         challenge.update();
-        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.ALL_ACHIEVEMENTS),
-                challenge.getSurvivalUnlocks());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.ALL_ACHIEVEMENTS,
+                Achievement.SURVIVAL_PACIFIST), challenge.getSurvivalUnlocks());
         SurvivalResultScreen result = new SurvivalResultScreen(432, 490, 60, 0, 60_000, true,
                 challenge.getSurvivalUnlocks());
         result.update();

@@ -10,6 +10,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1790,15 +1791,20 @@ public final class DrawManager {
 
     private void drawAchievementList(final Screen screen, final RecordsService service,
             int y, final int page) {
-        Achievement[] achievements = Achievement.values();
+        List<Achievement> visible = new ArrayList<Achievement>();
+        for (Achievement achievement : Achievement.values())
+            if (!achievement.isHidden() || service.getUnlockTime(achievement) != null)
+                visible.add(achievement);
+        Achievement[] achievements = visible.toArray(new Achievement[0]);
         int first = Math.max(0, Math.min(page, getAchievementPageCount() - 1)) * ACHIEVEMENTS_PER_PAGE;
         int end = Math.min(first + ACHIEVEMENTS_PER_PAGE, achievements.length);
         for (int i = first; i < end; i++) {
             Achievement achievement = achievements[i];
             Long unlocked = service.getUnlockTime(achievement);
             backBufferGraphics.setColor(unlocked == null ? Color.WHITE : Color.GREEN);
-            drawCenteredRegularString(screen, achievement.getName() + (unlocked == null ? " [Locked]" : " [Unlocked]"),
-                    y);
+            String state = unlocked == null ? " [Locked]"
+                    : achievement.isHidden() ? " [Hidden title]" : " [Unlocked]";
+            drawCenteredRegularString(screen, achievement.getName() + state, y);
             backBufferGraphics.setColor(Color.GRAY);
             drawCenteredRegularString(screen, achievement.getCondition(), y + fontRegularMetrics.getHeight());
             int detailY = y + fontRegularMetrics.getHeight() * 2;
@@ -2210,7 +2216,8 @@ public final class DrawManager {
         drawCenteredRegularString(screen, "New achievements:", y);
         for (Achievement achievement : achievements) {
             y += fontRegularMetrics.getHeight();
-            drawCenteredRegularString(screen, achievement.getName(), y);
+            drawCenteredRegularString(screen, achievement.isHidden()
+                    ? "Hidden title: " + achievement.getName() : achievement.getName(), y);
         }
     }
 

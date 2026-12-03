@@ -148,6 +148,14 @@ public final class RecordsService {
 
     /** Returns only this victory's unlocks, leaving regular-run feedback untouched. */
     public synchronized List<Achievement> completeSurvivalChallengeWithUnlocks() {
+        return completeSurvivalChallengeWithUnlocks(-1);
+    }
+
+    /**
+     * Like {@link #completeSurvivalChallengeWithUnlocks()}, and a clear with zero shots fired
+     * also unlocks the hidden Cosmic Pacifist title. A negative count means "unknown".
+     */
+    public synchronized List<Achievement> completeSurvivalChallengeWithUnlocks(final int shotsFired) {
         if (this.closed) return Collections.emptyList();
         boolean hadCompletionist = this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId());
         List<Achievement> unlocked = new ArrayList<Achievement>();
@@ -155,6 +163,8 @@ public final class RecordsService {
             unlocked.add(Achievement.SURVIVAL_CHALLENGE);
         if (!hadCompletionist && this.unlockTimes.containsKey(Achievement.ALL_ACHIEVEMENTS.getId()))
             unlocked.add(Achievement.ALL_ACHIEVEMENTS);
+        if (shotsFired == 0 && unlock(Achievement.SURVIVAL_PACIFIST, System.currentTimeMillis(), false))
+            unlocked.add(Achievement.SURVIVAL_PACIFIST);
         return Collections.unmodifiableList(unlocked);
     }
 
