@@ -149,6 +149,72 @@ class GhostStoreTest {
     }
 
     @Test
+    void oversizedFileIsRejectedBeforeItIsParsed() throws Exception {
+        GhostStore store = new GhostStore(this.directory);
+        store.save(track(GhostTrack.Mode.CAMPAIGN, "padded", 1));
+        Path file = store.fileFor(GhostTrack.Mode.CAMPAIGN);
+        assertTrue(store.load(GhostTrack.Mode.CAMPAIGN).isPresent(), "valid before padding");
+
+        // Still a valid one-sample ghost, only padded with comment lines past the limit,
+        // so the sample-count check alone would accept it.
+        StringBuilder padded = new StringBuilder(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+        String comment = "#" + "x".repeat(1023) + "\n";
+        while (padded.length() <= GhostStore.MAX_FILE_BYTES)
+            padded.append(comment);
+        Files.write(file, padded.toString().getBytes(StandardCharsets.UTF_8));
+        long size = Files.size(file);
+
+        assertEquals(Optional.empty(), store.load(GhostTrack.Mode.CAMPAIGN));
+        assertEquals(1, this.warnings.size());
+        assertTrue(this.warnings.get(0).contains("size limit"), this.warnings.get(0));
+        assertEquals(size, Files.size(file), "oversized ghost is left for inspection");
+    }
+
+    @Test
+    void largestPossibleTrackStaysUnderTheSizeLimit() throws Exception {
+        int[] positions = new int[GhostTrack.MAX_SAMPLES];
+        int[] scores = new int[GhostTrack.MAX_SAMPLES];
+        Arrays.fill(positions, Integer.MIN_VALUE);
+        Arrays.fill(scores, Integer.MIN_VALUE);
+        GhostTrack largest = new GhostTrack(GhostTrack.Mode.INFINITE, "largest", Integer.MIN_VALUE,
+                positions, scores);
+        GhostStore store = new GhostStore(this.directory);
+        store.save(largest);
+
+        assertTrue(Files.size(store.fileFor(GhostTrack.Mode.INFINITE)) <= GhostStore.MAX_FILE_BYTES);
+        assertEquals(Optional.of(largest), store.load(GhostTrack.Mode.INFINITE));
+    }
+
+    @Test
+    void emptyTrackIsRejectedWhenBuiltAndWhenLoaded() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> new GhostTrack(GhostTrack.Mode.CAMPAIGN,
+                "empty", 0, new int[0], new int[0]));
+
+        GhostStore store = new GhostStore(this.directory);
+        store.save(track(GhostTrack.Mode.CAMPAIGN, "one", 1));
+        Path file = store.fileFor(GhostTrack.Mode.CAMPAIGN);
+        String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        byte[] empty = text.replace("sample.count=1", "sample.count=0").replaceAll("(?m)^sample\\.0=.*\\R", "")
+                .getBytes(StandardCharsets.UTF_8);
+        Files.write(file, empty);
+
+        assertEquals(Optional.empty(), store.load(GhostTrack.Mode.CAMPAIGN), "no ghost to replay");
+        assertEquals(1, this.warnings.size());
+        assertArrayEquals(empty, Files.readAllBytes(file), "empty ghost file is left for inspection");
+    }
+
+    @Test
+    void singleSampleTrackPlaysBackWithoutInvalidIndexes() {
+        GhostTrack track = new GhostTrack(GhostTrack.Mode.CAMPAIGN, "one", 70, new int[] { 42 }, new int[] { 0 });
+        assertEquals(0L, track.getDurationMillis());
+        assertEquals(0, track.sampleIndexAt(-50L));
+        assertEquals(0, track.sampleIndexAt(10_000L));
+        assertEquals(42, track.getPosition(track.sampleIndexAt(10_000L)));
+        assertEquals(0, track.scoreAt(0L));
+        assertEquals(70, track.scoreAt(1L));
+    }
+
+    @Test
     void trackTimelineFollowsActiveTime() {
         GhostTrack track = new GhostTrack(GhostTrack.Mode.CAMPAIGN, "t", 99,
                 new int[] { 10, 20, 30 }, new int[] { 0, 5, 40 });

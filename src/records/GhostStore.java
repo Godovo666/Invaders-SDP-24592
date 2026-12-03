@@ -1,8 +1,11 @@
 package records;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -26,8 +29,9 @@ import java.util.logging.Logger;
  * Writes follow the {@link ProfileStore} approach: temporary file, read-back
  * validation, then atomic replace, so a failed write keeps the previous ghost.
  * {@link #saveAsync} runs on a background thread and never blocks play.
- * A missing, corrupt or wrong-version file only disables the ghost: it is
- * logged, left on disk for inspection, and the records profile is untouched.
+ * A missing, corrupt, empty, oversized or wrong-version file only disables the
+ * ghost: it is logged, left on disk for inspection, and the records profile is
+ * untouched. Files above {@link #MAX_FILE_BYTES} are rejected before parsing.
  *
  * <p>Deciding whether a run should replace the ghost (completed run with a
  * new high score for its mode) belongs to the caller.
@@ -35,6 +39,15 @@ import java.util.logging.Logger;
 public final class GhostStore {
     private static final Logger LOGGER = Logger.getLogger(GhostStore.class.getName());
     private static final String VERSION = "1";
+
+    /**
+     * Largest ghost file that is read. The longest sample line,
+     * {@code sample.99999=-2147483648,-2147483648} plus a Windows line break,
+     * is 38 bytes; 40 bytes per sample plus 64 KiB for the comment and header
+     * covers every file {@link #save} can write. Anything larger is rejected
+     * before it is read into memory.
+     */
+    static final long MAX_FILE_BYTES = 64L * 1024 + GhostTrack.MAX_SAMPLES * 40L;
 
     /** Replace step, injectable so tests can simulate a failing rename on any OS. */
     interface Replacer {
@@ -147,8 +160,15 @@ public final class GhostStore {
 
     private static GhostTrack read(final Path file, final GhostTrack.Mode expectedMode)
             throws IOException {
+        byte[] bytes;
+        try (InputStream in = Files.newInputStream(file)) {
+            bytes = in.readNBytes((int) MAX_FILE_BYTES + 1);
+        }
+        if (bytes.length > MAX_FILE_BYTES)
+            throw new IOException("Ghost file exceeds the size limit of " + MAX_FILE_BYTES + " bytes.");
         Properties properties = new Properties();
-        try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        try (Reader in = new InputStreamReader(new ByteArrayInputStream(bytes),
+                StandardCharsets.UTF_8.newDecoder())) {
             properties.load(in);
         } catch (IllegalArgumentException exception) {
             throw new IOException("Ghost contains invalid properties.", exception);
@@ -160,7 +180,7 @@ public final class GhostStore {
         if (!Long.toString(GhostTrack.SAMPLE_INTERVAL_MILLIS).equals(properties.getProperty("interval.ms")))
             throw new IOException("Unsupported ghost sample interval.");
         int count = parseInt(properties, "sample.count");
-        if (count < 0 || count > GhostTrack.MAX_SAMPLES)
+        if (count < 1 || count > GhostTrack.MAX_SAMPLES)
             throw new IOException("Invalid ghost sample count.");
         int[] positions = new int[count];
         int[] scores = new int[count];
