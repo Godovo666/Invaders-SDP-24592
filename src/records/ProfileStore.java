@@ -87,6 +87,7 @@ public final class ProfileStore {
         for (RunRecord record : snapshot.getRecords()) {
             String prefix = "record." + index++ + ".";
             properties.setProperty(prefix + "id", record.getRunId());
+            properties.setProperty(prefix + "mode", record.getMode().name());
             properties.setProperty(prefix + "score", Integer.toString(record.getScore()));
             properties.setProperty(prefix + "enemies", Integer.toString(record.getEnemiesDefeated()));
             properties.setProperty(prefix + "duration", Long.toString(record.getActiveDurationMillis()));
@@ -176,7 +177,8 @@ public final class ProfileStore {
                         Integer.parseInt(required(properties, prefix + "score")),
                         Integer.parseInt(required(properties, prefix + "enemies")),
                         Long.parseLong(required(properties, prefix + "duration")),
-                        Long.parseLong(required(properties, prefix + "completed"))));
+                        Long.parseLong(required(properties, prefix + "completed")),
+                        RunMode.valueOf(properties.getProperty(prefix + "mode", "UNKNOWN"))));
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Invalid run record in profile.", exception);
             }
