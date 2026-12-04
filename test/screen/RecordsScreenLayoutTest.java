@@ -114,6 +114,41 @@ class RecordsScreenLayoutTest {
         return texts.stream().filter(text -> text.value.equals(value)).count();
     }
 
+    /**
+     * Every listed achievement appears across the pages with its state and
+     * condition, unlocked ones with their unlock time, and Completionist with
+     * its progress. Locked hidden titles do not reveal their name.
+     */
+    private static void assertAchievementEntries(final RecordsService service,
+            final int width, final int height) throws Exception {
+        List<Text> all = new ArrayList<Text>();
+        for (int page = 0; page < DrawManager.getAchievementPageCount(); page++)
+            all.addAll(render(width, height, service, 1, page));
+        int unlockedCount = 0;
+        for (Achievement achievement : Achievement.values()) {
+            Long unlocked = service.getUnlockTime(achievement);
+            if (achievement.isHidden() && unlocked == null) {
+                assertEquals(0, all.stream()
+                        .filter(text -> text.value.startsWith(achievement.getName())).count(),
+                        achievement + " stays hidden until unlocked");
+                continue;
+            }
+            String state = unlocked == null ? " [Locked]"
+                    : achievement.isHidden() ? " [Hidden title]" : " [Unlocked]";
+            assertEquals(1, count(all, achievement.getName() + state),
+                    width + "x" + height + ": entry for " + achievement + " in " + all);
+            assertTrue(count(all, achievement.getCondition()) >= 1,
+                    width + "x" + height + ": condition for " + achievement);
+            if (unlocked != null)
+                unlockedCount++;
+        }
+        assertEquals(unlockedCount, all.stream()
+                .filter(text -> text.value.startsWith("Unlocked: ")).count(),
+                "one unlock time per unlocked achievement");
+        assertEquals(1, count(all, "Progress: " + service.getCompletionistProgress()
+                + "/" + RecordsService.getCompletionistTarget()), "Completionist progress");
+    }
+
     private RecordsService service(final String name) {
         return new RecordsService(this.directory.resolve(name + ".properties"));
     }
@@ -131,6 +166,7 @@ class RecordsScreenLayoutTest {
                 for (int page = 0; page < DrawManager.getAchievementPageCount(); page++)
                     assertReadable(render(window[0], window[1], service, 1, page),
                             window[0], window[1], "empty achievements page " + (page + 1));
+                assertAchievementEntries(service, window[0], window[1]);
             }
         } finally {
             service.close();
@@ -177,13 +213,18 @@ class RecordsScreenLayoutTest {
             service.completeRun(new RunRecord("first", 100, 20, 60000L, 1795000000000L));
             service.startRun("second");
             service.completeRun(new RunRecord("second", 200, 0, 1000L, 1795000001000L));
-            service.completeSurvivalChallenge();
+            // Zero shots also unlocks the hidden Cosmic Pacifist title from #19.
+            service.completeSurvivalChallengeWithUnlocks(0);
             assertTrue(service.getUnlockTime(Achievement.ALL_ACHIEVEMENTS) != null,
                     "every 3.5 achievement, Survival Champion and Completionist are unlocked");
-            for (int[] window : WINDOWS)
+            assertTrue(service.getUnlockTime(Achievement.SURVIVAL_PACIFIST) != null,
+                    "the hidden title is unlocked too");
+            for (int[] window : WINDOWS) {
                 for (int page = 0; page < DrawManager.getAchievementPageCount(); page++)
                     assertReadable(render(window[0], window[1], service, 1, page),
                             window[0], window[1], "unlocked achievements page " + (page + 1));
+                assertAchievementEntries(service, window[0], window[1]);
+            }
         } finally {
             service.close();
         }
