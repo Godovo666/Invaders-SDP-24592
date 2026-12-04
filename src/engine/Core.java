@@ -181,7 +181,7 @@ public final class Core {
 							0, 0);
 
 					// Game & score.
-					RunSession runSession = new RunSession(UUID.randomUUID().toString());
+					RunSession runSession = new RunSession(UUID.randomUUID().toString(), records.RunMode.CAMPAIGN);
 					campaignRewards.startRun(runSession.getRunId());
 					recordsService.startRun(runSession.getRunId());
 					do {
@@ -228,7 +228,7 @@ public final class Core {
 					RunRecord completedRun = runSession.finish(gameState.getScore(),
 							gameState.getShipsDestroyed(), System.currentTimeMillis());
 					Optional<PersonalBestComparison> campaignComparison =
-							recordsService.completeRunWithComparison(completedRun);
+							recordsService.completeRunWithComparison(completedRun, runSession.getGhostTrack());
 					if (campaignComparison.isPresent())
 						LOGGER.info("Completed run recorded:\n" + RunRecordFormatter.format(completedRun));
 
@@ -239,7 +239,8 @@ public final class Core {
 							+ gameState.getBulletsShot() + " bullets shot and "
 							+ gameState.getShipsDestroyed() + " ships destroyed.");
 					currentScreen = new ScoreScreen(width, height, FPS, gameState,
-							false, recordsService.getCurrentRunUnlocks(), campaignComparison);
+							false, recordsService.getCurrentRunUnlocks(), campaignComparison,
+							((GameScreen) currentScreen).getAccidentReport());
 					returnCode = frame.setScreen(currentScreen);
 					LOGGER.info("Closing score screen.");
 					break;
@@ -313,13 +314,13 @@ public final class Core {
 					currentScreen = new SurvivalResultScreen(width, height, FPS,
 							challenge.getGameState().getScore(),
 							challenge.getSurvivalElapsedMillis(), challenge.hasSurvived(),
-							challenge.getSurvivalUnlocks());
+							challenge.getSurvivalUnlocks(), challenge.getAccidentReport());
 					returnCode = frame.setScreen(currentScreen);
 					break;
 				}
 				case 8:
 					// Infinite mode & score.
-					RunSession infiniteSession = new RunSession(UUID.randomUUID().toString());
+					RunSession infiniteSession = new RunSession(UUID.randomUUID().toString(), records.RunMode.INFINITE);
 					recordsService.startRun(infiniteSession.getRunId());
 					currentScreen = new InfiniteGameScreen(gameState, width, height,
 							FPS, infiniteSession);
@@ -335,7 +336,7 @@ public final class Core {
 					if (!((InfiniteGameScreen) currentScreen).isAbandoned()) {
 						RunRecord infiniteRecord = infiniteSession.finish(gameState.getScore(),
 								gameState.getShipsDestroyed(), System.currentTimeMillis());
-						infiniteComparison = recordsService.completeRunWithComparison(infiniteRecord);
+						infiniteComparison = recordsService.completeRunWithComparison(infiniteRecord, infiniteSession.getGhostTrack());
 					}
 
 					LOGGER.info("Starting " + WIDTH + "x" + HEIGHT
@@ -345,7 +346,8 @@ public final class Core {
 							+ gameState.getShipsDestroyed() + " ships destroyed.");
 					// Infinite mode score screen, Space plays infinite mode again.
 					currentScreen = new ScoreScreen(width, height, FPS, gameState,
-							true, recordsService.getCurrentRunUnlocks(), infiniteComparison);
+							true, recordsService.getCurrentRunUnlocks(), infiniteComparison,
+							((InfiniteGameScreen) currentScreen).getAccidentReport());
 					returnCode = frame.setScreen(currentScreen);
 					LOGGER.info("Closing score screen.");
 					break;
