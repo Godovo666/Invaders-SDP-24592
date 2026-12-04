@@ -296,6 +296,14 @@ public final class RecordsService {
         return Collections.unmodifiableList(result);
     }
 
+    /** All retained completed runs, ordered by completion time (newest first). */
+    public synchronized List<RunRecord> getAllRuns() {
+        List<RunRecord> result = new ArrayList<RunRecord>(this.records.values());
+        Collections.sort(result, (a, b) -> Long.compare(
+                b.getCompletionTimeMillis(), a.getCompletionTimeMillis()));
+        return Collections.unmodifiableList(result);
+    }
+
     public synchronized int getHighestScore() {
         int result = 0;
         if (!this.records.isEmpty())

@@ -18,6 +18,7 @@ import audio.TeamTheme;
 import records.Achievement;
 import records.PersonalBestComparison;
 import records.RecordsService;
+import records.RunRecord;
 
 /**
  * Implements the score screen.
@@ -50,6 +51,9 @@ public class ScoreScreen extends Screen {
     /** Comparison with the player's best completed run before this result. */
     private final String personalBestLabel;
     private final AccidentReport accidentReport;
+    private final RunRecord completedRun;
+    private boolean showingStageReport;
+    private boolean tabWasDown;
 	/** Current score. */
 	private int score;
 	/** Player lives left. */
@@ -105,7 +109,15 @@ public class ScoreScreen extends Screen {
     public ScoreScreen(final int width, final int height, final int fps,
             final GameState gameState, final boolean infiniteMode, final List<Achievement> unlocks,
             final Optional<PersonalBestComparison> comparison, final AccidentReport accidentReport) {
+        this(width, height, fps, gameState, infiniteMode, unlocks, comparison, accidentReport, null);
+    }
+
+    public ScoreScreen(final int width, final int height, final int fps,
+            final GameState gameState, final boolean infiniteMode, final List<Achievement> unlocks,
+            final Optional<PersonalBestComparison> comparison, final AccidentReport accidentReport,
+            final RunRecord completedRun) {
         super(width,height,fps);
+        this.completedRun = completedRun;
         this.runUnlocks = new ArrayList<Achievement>(unlocks);
         this.personalBestLabel = comparison.map(ScoreScreen::formatPersonalBest).orElse(null);
 
@@ -186,6 +198,10 @@ public class ScoreScreen extends Screen {
 		super.update();
 
 		draw();
+		boolean tabDown = inputManager.isKeyDown(KeyEvent.VK_TAB);
+		if (tabDown && !this.tabWasDown && this.completedRun != null)
+                this.showingStageReport = !this.showingStageReport;
+		this.tabWasDown = tabDown;
 		if (this.inputDelay.checkFinished()) {
 			if (inputManager.isKeyDown(KeyEvent.VK_ESCAPE)) {
 				// Return to main menu.
@@ -280,6 +296,11 @@ public class ScoreScreen extends Screen {
 	 */
 	private void draw() {
 		drawManager.initDrawing(this);
+		if (this.showingStageReport && this.completedRun != null) {
+			drawManager.drawRunStageReport(this, this.completedRun);
+			drawManager.completeDrawing(this);
+			return;
+		}
         float accuracy = this.bulletsShot == 0 ? 1f : (float)this.shipsDestroyed / this.bulletsShot;
         if (!this.runUnlocks.isEmpty()) {
             drawManager.drawAchievementResults(this,this.score,this.livesRemaining,
@@ -298,6 +319,8 @@ public class ScoreScreen extends Screen {
                 this.shipsDestroyed, accuracy, this.isNewRecord, this.personalBestLabel);
         drawManager.drawModeLabel(this, this.modeLabel, this.isNewRecord);
         drawManager.drawStandardAccidentReport(this, this.accidentReport, this.isNewRecord);
+        if (this.completedRun != null)
+            drawManager.drawStageReportHint(this);
 
 		if (this.isNewRecord)
 			drawManager.drawNameInput(this, this.name, this.nameCharSelected);

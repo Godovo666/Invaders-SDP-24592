@@ -1,6 +1,9 @@
 package records;
 
 import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Tracks active play segments and creates one record when a run finishes.
@@ -19,6 +22,7 @@ public final class RunSession {
 	private boolean active;
 	/** Completed record, retained so finish is idempotent. */
 	private RunRecord completedRecord;
+    private final List<StageRecord> stages = new ArrayList<StageRecord>();
 
 	/**
 	 * Creates a session for one complete game run.
@@ -92,7 +96,7 @@ public final class RunSession {
 
 		this.completedRecord = new RunRecord(this.runId, score,
 				enemiesDefeated, TimeUnit.NANOSECONDS.toMillis(
-						this.activeDurationNanos), completionTimeMillis, this.mode);
+						this.activeDurationNanos), completionTimeMillis, this.mode, this.stages);
 		return this.completedRecord;
 	}
 
@@ -111,6 +115,19 @@ public final class RunSession {
 	public String getRunId() {
 		return this.runId;
 	}
+
+    public synchronized void recordStage(final StageRecord stage) {
+        if (this.completedRecord != null || stage == null)
+            throw new IllegalStateException("Cannot add a stage to a completed run.");
+        for (StageRecord existing : this.stages)
+            if (existing.getStageNumber() == stage.getStageNumber())
+                throw new IllegalArgumentException("Stage already recorded.");
+        this.stages.add(stage);
+    }
+
+    public synchronized List<StageRecord> getStageRecords() {
+        return Collections.unmodifiableList(new ArrayList<StageRecord>(this.stages));
+    }
 
     /** Observe only active frames, using exactly the same clock as run timing. */
     public void sampleGhost(final long nowNanos, final int x, final int score) {

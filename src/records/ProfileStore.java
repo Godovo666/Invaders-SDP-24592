@@ -21,7 +21,7 @@ public final class ProfileStore {
     private static final String PACIFIST_TITLE_TIME = "title.survival_pacifist.unlocked";
     /** Upper bound for the indexed list; IDs from newer versions are kept, not rejected. */
     private static final int MAX_ACHIEVEMENT_ENTRIES = 1000;
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     private final Path file;
     private final Path backup;
     private String loadWarning;
@@ -92,6 +92,16 @@ public final class ProfileStore {
             properties.setProperty(prefix + "enemies", Integer.toString(record.getEnemiesDefeated()));
             properties.setProperty(prefix + "duration", Long.toString(record.getActiveDurationMillis()));
             properties.setProperty(prefix + "completed", Long.toString(record.getCompletionTimeMillis()));
+            properties.setProperty(prefix + "stage.count", Integer.toString(record.getStages().size()));
+            int stageIndex = 0;
+            for (StageRecord stage : record.getStages()) {
+                String stagePrefix = prefix + "stage." + stageIndex++ + ".";
+                properties.setProperty(stagePrefix + "number", Integer.toString(stage.getStageNumber()));
+                properties.setProperty(stagePrefix + "duration", Long.toString(stage.getActiveDurationMillis()));
+                properties.setProperty(stagePrefix + "shots", Integer.toString(stage.getShotsFired()));
+                properties.setProperty(stagePrefix + "hits", Integer.toString(stage.getShotsHit()));
+                properties.setProperty(stagePrefix + "enemies", Integer.toString(stage.getEnemiesDefeated()));
+            }
         }
         index = 0;
         for (Map.Entry<String, Long> entry : snapshot.getUnlockTimes().entrySet()) {
@@ -162,7 +172,8 @@ public final class ProfileStore {
         } catch (IllegalArgumentException exception) {
             throw new IOException("Profile contains invalid properties.", exception);
         }
-        if (!VERSION.equals(properties.getProperty("version")))
+        String profileVersion = properties.getProperty("version");
+        if (!"1".equals(profileVersion) && !VERSION.equals(profileVersion))
             throw new IOException("Unsupported profile version.");
         int recordCount = count(properties, "record.count", 100000);
         List<RunRecord> records = new ArrayList<RunRecord>();
@@ -173,12 +184,26 @@ public final class ProfileStore {
             if (ids.put(id, Boolean.TRUE) != null)
                 throw new IOException("Duplicate run ID in profile.");
             try {
+                List<StageRecord> stages = new ArrayList<StageRecord>();
+                if (VERSION.equals(profileVersion)) {
+                    int stageCount = count(properties, prefix + "stage.count", 100);
+                    for (int stageIndex = 0; stageIndex < stageCount; stageIndex++) {
+                        String stagePrefix = prefix + "stage." + stageIndex + ".";
+                        stages.add(new StageRecord(
+                                Integer.parseInt(required(properties, stagePrefix + "number")),
+                                Long.parseLong(required(properties, stagePrefix + "duration")),
+                                Integer.parseInt(required(properties, stagePrefix + "shots")),
+                                Integer.parseInt(required(properties, stagePrefix + "hits")),
+                                Integer.parseInt(required(properties, stagePrefix + "enemies"))));
+                    }
+                }
                 records.add(new RunRecord(id,
                         Integer.parseInt(required(properties, prefix + "score")),
                         Integer.parseInt(required(properties, prefix + "enemies")),
                         Long.parseLong(required(properties, prefix + "duration")),
                         Long.parseLong(required(properties, prefix + "completed")),
-                        RunMode.valueOf(properties.getProperty(prefix + "mode", "UNKNOWN"))));
+                        RunMode.valueOf(properties.getProperty(prefix + "mode", "UNKNOWN")),
+                        stages));
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Invalid run record in profile.", exception);
             }

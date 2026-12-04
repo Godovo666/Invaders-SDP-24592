@@ -208,6 +208,10 @@ public class GameScreen extends Screen {
     private int bulletsShot;
     /** Total ships destroyed by the player. */
     private int shipsDestroyed;
+    private final long activeMillisAtStageStart;
+    private int stageShotsFired;
+    private int stageShotsHit;
+    private boolean stageRecordSaved;
     /** Moment the game starts. */
     private long gameStartTime;
     /** Checks if the stage was cleared. */
@@ -423,6 +427,8 @@ public class GameScreen extends Screen {
         this.campaignUpgrades = campaignUpgrades;
 
 		this.runSession = runSession;
+		this.activeMillisAtStageStart = runSession == null ? 0L
+				: runSession.getActiveDurationMillis(System.nanoTime());
 		this.recordsService = Core.getRecordsService();
 		this.recordsEvents.subscribe(EnemyDefeatedEvent.class,
 				new GameplayEventListener<EnemyDefeatedEvent>() {
@@ -814,8 +820,17 @@ public class GameScreen extends Screen {
             }
         }
 
-        if (this.levelFinished && this.runSession != null)
+        if (this.levelFinished && this.runSession != null) {
             this.runSession.stopActiveSegment(System.nanoTime());
+            if (!this.stageRecordSaved && this.customWaves == null) {
+                long activeEnd = this.runSession.getActiveDurationMillis(System.nanoTime());
+                this.runSession.recordStage(new records.StageRecord(this.level,
+                        Math.max(0L, activeEnd - this.activeMillisAtStageStart),
+                        Math.max(this.stageShotsFired, this.stageShotsHit), this.stageShotsHit,
+                        Math.max(0, this.shipsDestroyed - this.shipsDestroyedAtStart)));
+                this.stageRecordSaved = true;
+            }
+        }
     }
 
 	/**
@@ -1090,6 +1105,7 @@ public class GameScreen extends Screen {
                 for (EnemyShip enemyShip : this.enemyShipFormation) {
                     if (!enemyShip.isDestroyed()
                             && checkCollision(bullet, enemyShip)) {
+                        this.stageShotsHit++;
                         recyclable.add(bullet);
                         if (!this.enemyShipFormation.hit(enemyShip))
                             break;
@@ -1133,6 +1149,7 @@ public class GameScreen extends Screen {
                 EnemyShip bonusShip = this.bonusEnemyManager.getShip();
                 if (!recyclable.contains(bullet) && this.bonusEnemyManager.isActive()
                         && checkCollision(bullet, bonusShip)) {
+                    this.stageShotsHit++;
                     recordEnemyDefeat(bonusShip);
                     floatingScoreHud.show(bonusShip);
                     this.score += this.bonusEnemyManager.destroy();
@@ -1161,6 +1178,7 @@ public class GameScreen extends Screen {
                 if (boss != null && !boss.isDefeated()
                         && !recyclable.contains(bullet)
                         && checkCollision(bullet, boss)) {
+                    this.stageShotsHit++;
                     damageBoss(getBossDamagePerBullet());
                     recyclable.add(bullet);
                 }
@@ -1623,9 +1641,11 @@ public class GameScreen extends Screen {
 				|| this.levelFinished)
 			return;
 		for (Bullet bullet : this.bullets) {
-			if (!priorBullets.contains(bullet) && !bullet.isEnemyBullet())
+			if (!priorBullets.contains(bullet) && !bullet.isEnemyBullet()) {
+				this.stageShotsFired++;
 				this.recordsEvents.publish(new ShotFiredEvent(
 						this.runSession.getRunId(), bullet.getFlightId()));
+			}
 		}
 	}
 

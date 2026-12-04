@@ -240,7 +240,7 @@ public final class Core {
 							+ gameState.getShipsDestroyed() + " ships destroyed.");
 					currentScreen = new ScoreScreen(width, height, FPS, gameState,
 							false, recordsService.getCurrentRunUnlocks(), campaignComparison,
-							((GameScreen) currentScreen).getAccidentReport());
+							((GameScreen) currentScreen).getAccidentReport(), completedRun);
 					returnCode = frame.setScreen(currentScreen);
 					LOGGER.info("Closing score screen.");
 					break;

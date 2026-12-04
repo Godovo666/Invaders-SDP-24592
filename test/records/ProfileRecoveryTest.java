@@ -68,13 +68,19 @@ class ProfileRecoveryTest {
     void profileIsVersionedUtf8AndRoundTripsNonAsciiIds() throws IOException {
         Path profile = this.directory.resolve("profile.properties");
         String id = "담조곤-运行-ß";
-        new ProfileStore(profile).write(snapshot(new RunRecord(id, 7, 1, 10L, 5L)));
+        RunRecord record = new RunRecord(id, 7, 1, 10L, 5L, RunMode.CAMPAIGN,
+                Arrays.asList(new StageRecord(1, 10L, 4, 3, 1)));
+        new ProfileStore(profile).write(snapshot(record));
 
         byte[] bytes = Files.readAllBytes(profile);
         String text = new String(bytes, StandardCharsets.UTF_8);
-        assertTrue(text.contains("version=1"), "profile declares its format version");
+        assertTrue(text.contains("version=2"), "profile declares its format version");
         assertTrue(text.contains(id), "non-ASCII text is stored as UTF-8");
         assertEquals(id, new ProfileStore(profile).load().getRecords().get(0).getRunId());
+        StageRecord restored = new ProfileStore(profile).load().getRecords().get(0).getStages().get(0);
+        assertEquals(1, restored.getStageNumber());
+        assertEquals(4, restored.getShotsFired());
+        assertEquals(3, restored.getShotsHit());
     }
 
     @Test
@@ -82,7 +88,7 @@ class ProfileRecoveryTest {
         Path profile = this.directory.resolve("profile.properties");
         new ProfileStore(profile).write(snapshot(new RunRecord("old", 1, 0, 0L, 1L)));
         String future = new String(Files.readAllBytes(profile), StandardCharsets.UTF_8)
-                .replace("version=1", "version=2");
+                .replace("version=2", "version=9");
         Files.write(profile, future.getBytes(StandardCharsets.UTF_8));
         byte[] original = Files.readAllBytes(profile);
 
@@ -96,6 +102,21 @@ class ProfileRecoveryTest {
         assertArrayEquals(original, Files.readAllBytes(profile),
                 "a profile from another version is never overwritten");
         assertTrue(corruptCopies().size() >= 1, "a recovery copy is kept");
+    }
+
+    @Test
+    void versionOneRunRecordsLoadWithoutStageData() throws IOException {
+        Path profile = this.directory.resolve("legacy-profile.properties");
+        new ProfileStore(profile).write(snapshot(new RunRecord("legacy", 12, 1,
+                20L, 5L, RunMode.CAMPAIGN,
+                Arrays.asList(new StageRecord(1, 20L, 2, 1, 1)))));
+        String legacy = new String(Files.readAllBytes(profile), StandardCharsets.UTF_8)
+                .replace("version=2", "version=1");
+        legacy = legacy.replaceAll("(?m)^record\\.0\\.stage\\.[^\\r\\n]*\\R?", "");
+        Files.write(profile, legacy.getBytes(StandardCharsets.UTF_8));
+
+        RunRecord restored = new ProfileStore(profile).load().getRecords().get(0);
+        assertTrue(restored.getStages().isEmpty(), "legacy runs have an explicit empty stage list");
     }
 
     @Test

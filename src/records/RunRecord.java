@@ -1,5 +1,11 @@
 package records;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 /**
  * Immutable summary of one completed game run.
  */
@@ -16,6 +22,7 @@ public final class RunRecord {
 	private final long activeDurationMillis;
 	/** Time at which the run completed, in Unix epoch milliseconds. */
 	private final long completionTimeMillis;
+    private final List<StageRecord> stages;
 
 	/**
 	 * Creates a completed run record.
@@ -40,6 +47,14 @@ public final class RunRecord {
     public RunRecord(final String runId, final int score,
             final int enemiesDefeated, final long activeDurationMillis,
             final long completionTimeMillis, final RunMode mode) {
+		this(runId, score, enemiesDefeated, activeDurationMillis,
+				completionTimeMillis, mode, Collections.<StageRecord>emptyList());
+	}
+
+	public RunRecord(final String runId, final int score,
+			final int enemiesDefeated, final long activeDurationMillis,
+			final long completionTimeMillis, final RunMode mode,
+			final List<StageRecord> stages) {
 		if (runId == null || runId.trim().length() == 0)
 			throw new IllegalArgumentException("runId must not be blank.");
 		if (enemiesDefeated < 0)
@@ -58,6 +73,14 @@ public final class RunRecord {
 		this.enemiesDefeated = enemiesDefeated;
 		this.activeDurationMillis = activeDurationMillis;
 		this.completionTimeMillis = completionTimeMillis;
+        if (stages == null)
+            throw new IllegalArgumentException("stages must not be null.");
+        Set<Integer> seenStages = new HashSet<Integer>();
+        for (StageRecord stage : stages) {
+            if (stage == null || !seenStages.add(stage.getStageNumber()))
+                throw new IllegalArgumentException("Stage numbers must be unique.");
+        }
+        this.stages = Collections.unmodifiableList(new ArrayList<StageRecord>(stages));
 	}
 
 	/** @return the unique run identifier. */
@@ -86,4 +109,7 @@ public final class RunRecord {
 	public long getCompletionTimeMillis() {
 		return this.completionTimeMillis;
 	}
+
+    /** Empty for older profiles or modes without campaign-stage data. */
+    public List<StageRecord> getStages() { return this.stages; }
 }
