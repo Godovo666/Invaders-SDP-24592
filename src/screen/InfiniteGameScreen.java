@@ -75,6 +75,7 @@ public class InfiniteGameScreen extends Screen {
 	private int bulletsShot;
 	private int shipsDestroyed;
 	private boolean gameOver;
+	private AccidentReport accidentReport;
 	private RunSession runSession;
 	private boolean abandoned;
 	private RecordsService recordsService;
@@ -131,7 +132,7 @@ public class InfiniteGameScreen extends Screen {
 		this.recordsEvents.subscribe(EnemyDefeatedEvent.class,
 				new GameplayEventListener<EnemyDefeatedEvent>() {
 			public void onEvent(final EnemyDefeatedEvent event) {
-				if (recordsService != null)
+				if (recordsService != null && !gameOver && !abandoned)
 					recordsService.enemyDefeated(event.getRunId(), event.getEventId());
 			}
 		});
@@ -197,6 +198,7 @@ public class InfiniteGameScreen extends Screen {
 		if (acceptsGameplay && !this.gameOver && runSession != null) {
 			long now = System.nanoTime();
 			runSession.startActiveSegment(now);
+            runSession.sampleGhost(now, this.ship.getPositionX(), this.score);
 			if (recordsService != null)
 				recordsService.activeDuration(runSession.getRunId(), runSession.getActiveDurationMillis(now));
 		}
@@ -228,7 +230,7 @@ public class InfiniteGameScreen extends Screen {
 		if (hasSurvived()) {
 			this.gameOver = true;
 			if (this.survivalRecordsService != null)
-				this.survivalUnlocks = this.survivalRecordsService.completeSurvivalChallengeWithUnlocks();
+				this.survivalUnlocks = this.survivalRecordsService.completeSurvivalChallengeWithUnlocks(this.bulletsShot);
 			this.isRunning = false;
 			return;
 		}
@@ -486,6 +488,8 @@ public class InfiniteGameScreen extends Screen {
 						this.ship.getPositionX() + this.ship.getWidth() / 2,
 						this.ship.getPositionY() + this.ship.getHeight() / 2);
 				this.lives--;
+				if (this.lives == 0)
+					this.accidentReport = AccidentReport.ENEMY_PROJECTILE;
 				if (this.lives == 1) {
 					AudioManager.playBGM("audio/bgm/music_game_urgent.wav");
 				}
@@ -513,6 +517,8 @@ public class InfiniteGameScreen extends Screen {
 						this.ship.getPositionX() + this.ship.getWidth() / 2,
 						this.ship.getPositionY() + this.ship.getHeight() / 2);
 				this.lives--;
+				if (this.lives == 0)
+					this.accidentReport = AccidentReport.ENEMY_COLLISION;
 				if (this.lives == 1) {
 					AudioManager.playBGM("audio/bgm/music_game_urgent.wav");
 				}
@@ -539,6 +545,10 @@ public class InfiniteGameScreen extends Screen {
 	}
 
 	public boolean isAbandoned() { return this.abandoned; }
+
+	public AccidentReport getAccidentReport() {
+		return this.accidentReport;
+	}
 
 	public final GameState getGameState() {
 		return new GameState(1, this.score, this.lives, this.bulletsShot,

@@ -424,7 +424,7 @@ public class GameScreen extends Screen {
 		this.recordsEvents.subscribe(EnemyDefeatedEvent.class,
 				new GameplayEventListener<EnemyDefeatedEvent>() {
 			public void onEvent(final EnemyDefeatedEvent event) {
-				if (recordsService != null)
+				if (recordsService != null && !levelFinished)
 					recordsService.enemyDefeated(event.getRunId(),
 							event.getEventId());
 			}
@@ -614,7 +614,11 @@ public class GameScreen extends Screen {
 		clearSlowIfEnergyShieldActive();
 
         if (this.inputDelay.checkFinished() && !this.levelFinished) {
-            if (this.runSession != null) this.runSession.startActiveSegment(System.nanoTime());
+            if (this.runSession != null) {
+                long now = System.nanoTime();
+                this.runSession.startActiveSegment(now);
+                this.runSession.sampleGhost(now, this.ship.getPositionX(), this.score);
+            }
             if (this.runSession != null && this.recordsService != null)
                 this.recordsService.activeDuration(this.runSession.getRunId(),
                         this.runSession.getActiveDurationMillis(System.nanoTime()));
@@ -1270,6 +1274,11 @@ public class GameScreen extends Screen {
 		this.logger.info(logMessage + ", " + this.playerStatus.getLives()
 				+ " lives remaining.");
 		return true;
+	}
+
+	/** The campaign's lethal damage paths are enemy and boss projectiles. */
+	public AccidentReport getAccidentReport() {
+		return this.playerStatus.getLives() == 0 ? AccidentReport.ENEMY_PROJECTILE : null;
 	}
 
 	/**
