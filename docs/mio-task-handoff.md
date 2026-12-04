@@ -160,9 +160,17 @@ Validation on Windows / JDK 17:
   and Spotless. The extra label test exists only in the temporary verification
   checkout; this follow-up does not modify PR #28.
 
-Storage-owner handoff: this is the shared fix for the timing issue, so PR #17 does
-not need an independent implementation. Synchronize its `GhostTrack`/`GhostStore`
-with this follow-up, or preserve these versions when resolving shared-file merge
-conflicts. Keep PR #17's separate profile-backup recovery implementation and tests.
-Full manual gameplay, HUD placement acceptance and the profile-v2 integration
-remain separate work.
+PR #17 was merged into main as `906cc18`, and that main was integrated into this
+branch. The two shared-file conflicts in `GhostTrack` and `GhostStore` were
+resolved by keeping this branch's exact-duration implementation, including the
+earlier storage repairs. PR #17's profile-backup recovery change and its 10-case
+`ProfileRecoveryTest` were retained alongside this branch's profile-mode metadata.
+The timing issue has one shared implementation; no duplicate fix in #17 is needed.
+Full manual gameplay, HUD placement acceptance and profile-v2 integration remain
+separate work.
+
+Post-merge verification on this actual branch after integrating main `906cc18`:
+`gradlew.bat --offline --no-daemon check jar` passed on Windows / JDK 17 with
+520 JUnit cases (516 passed, 4 skipped, 0 failures/errors), all 32 standalone
+suites, Spotless, JaCoCo reporting and JAR packaging. The four skips are the
+existing symbolic-link case and the three POSIX-permission recovery cases.
