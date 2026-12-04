@@ -14,6 +14,7 @@ import engine.GameState;
 import engine.GameplayConfig;
 import engine.Score;
 import audio.AudioManager;
+import audio.TeamTheme;
 import records.Achievement;
 import records.PersonalBestComparison;
 import records.RecordsService;
@@ -137,7 +138,10 @@ public class ScoreScreen extends Screen {
 			logger.warning("Couldn't load high scores!");
 		}
 
-		if (this.livesRemaining > 0){
+		if (TeamTheme.celebratesNewBest(comparison)) {
+			// KAN-38: a run that beats the previous personal best gets the team theme.
+			TeamTheme.play();
+		} else if (this.livesRemaining > 0){
 			AudioManager.playBGM("audio/bgm/music_end_victory.wav");
 		} else {
 			AudioManager.playBGM("audio/bgm/music_end_defeat.wav");

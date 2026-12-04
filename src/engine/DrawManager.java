@@ -2071,6 +2071,48 @@ public final class DrawManager {
                 screen.getHeight() - fontRegularMetrics.getHeight());
     }
 
+    /** Approximate beat length of the team theme, used to animate the now-playing line. */
+    private static final long TEAM_THEME_BEAT_MILLIS = 60000L / audio.TeamTheme.APPROXIMATE_BPM;
+
+    /**
+     * Draws the team-theme line (KAN-38) above the profile status: the text
+     * alternates red and gold at roughly the track's tempo while two ships bob
+     * beside it in opposite phase. The animation is not synchronized with the
+     * audio clock. The ships are skipped when the text leaves no room.
+     *
+     * @param screen        Screen to draw on.
+     * @param label         Text to show; nothing is drawn when null.
+     * @param elapsedMillis Time since the screen opened, for the animation.
+     */
+    public void drawNowPlaying(final Screen screen, final String label,
+            final long elapsedMillis) {
+        if (label == null)
+            return;
+        long time = Math.max(0L, elapsedMillis);
+        int y = screen.getHeight() - fontRegularMetrics.getHeight() * 2;
+        backBufferGraphics.setColor((time / TEAM_THEME_BEAT_MILLIS) % 2 == 0
+                ? new Color(0xE8, 0x3A, 0x3A) : new Color(0xFF, 0xC8, 0x3C));
+        drawCenteredRegularString(screen, label, y);
+
+        boolean[][] ship = spriteMap.get(SpriteType.Ship);
+        if (ship == null)
+            return;
+        int shipWidth = ship.length * 2;
+        int shipHeight = ship[0].length * 2;
+        int gap = 10;
+        int left = screen.getWidth() / 2 - fontRegularMetrics.stringWidth(label) / 2
+                - gap - shipWidth;
+        int right = screen.getWidth() / 2 + fontRegularMetrics.stringWidth(label) / 2 + gap;
+        if (left < 0 || right + shipWidth > screen.getWidth())
+            return;
+        double phase = 2 * Math.PI * (time % TEAM_THEME_BEAT_MILLIS) / TEAM_THEME_BEAT_MILLIS;
+        int bob = (int) Math.round(3 * Math.sin(phase));
+        int baseY = y - fontRegularMetrics.getAscent() / 2 - shipHeight / 2;
+        backBufferGraphics.setColor(Color.GREEN);
+        drawSprite(ship, left, baseY + bob);
+        drawSprite(ship, right, baseY - bob);
+    }
+
     /**
      * Draws every live explosion particle.
      */

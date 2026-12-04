@@ -3,12 +3,19 @@ package screen;
 import java.awt.event.KeyEvent;
 
 import audio.AudioManager;
+import audio.TeamTheme;
 import records.RecordsService;
 import engine.DrawManager;
 
-/** Local browsing page for completed runs and achievements. */
+/**
+ * Local browsing page for completed runs and achievements. Plays the
+ * "Chinese can fly" team theme (KAN-38); the title screen restores the menu
+ * music when the player returns.
+ */
 public final class PlayerRecordsScreen extends Screen {
     private final RecordsService service;
+    private final String nowPlaying;
+    private final long openedAt;
     private int tab;
     private int achievementPage;
     private long nextInputAt;
@@ -18,6 +25,9 @@ public final class PlayerRecordsScreen extends Screen {
         super(width, height, fps);
         this.service = service;
         this.returnCode = 1;
+        TeamTheme.play();
+        this.nowPlaying = TeamTheme.NOW_PLAYING;
+        this.openedAt = System.currentTimeMillis();
     }
 
     @Override
@@ -30,6 +40,8 @@ public final class PlayerRecordsScreen extends Screen {
         super.update();
         this.drawManager.initDrawing(this);
         this.drawManager.drawRecordsPage(this, this.service, this.tab, this.achievementPage);
+        this.drawManager.drawNowPlaying(this, this.nowPlaying,
+                System.currentTimeMillis() - this.openedAt);
         this.drawManager.completeDrawing(this);
         if (!this.inputDelay.checkFinished()
                 || System.currentTimeMillis() < this.nextInputAt)
