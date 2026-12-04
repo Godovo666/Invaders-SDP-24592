@@ -1,6 +1,7 @@
 package entity;
 
 import java.awt.Color;
+import java.util.UUID;
 
 import engine.DrawManager.SpriteType;
 
@@ -32,6 +33,8 @@ public class Bullet extends Entity {
 	 * an enemy bullet.
 	 */
 	private Owner owner;
+	/** Stable identity of this particular flight, renewed when pooled. */
+	private String flightId = UUID.randomUUID().toString();
 
 	/**
 	 * Constructor, establishes the bullet's properties.
@@ -98,6 +101,16 @@ public class Bullet extends Entity {
 	 */
 	public final boolean isEnemyBullet() {
 		return this.owner == Owner.ENEMY;
+	}
+
+	/** Identifies this flight for gameplay event deduplication. */
+	public final String getFlightId() {
+		return this.flightId;
+	}
+
+	/** Starts a distinct flight when this bullet is reused from the pool. */
+	public final void startNewFlight() {
+		this.flightId = UUID.randomUUID().toString();
 	}
 
 	/**

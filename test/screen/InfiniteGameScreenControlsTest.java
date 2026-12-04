@@ -13,6 +13,16 @@ import engine.ControlsConfig;
 import engine.Core;
 import engine.GameState;
 import entity.Ship;
+import entity.Bullet;
+import entity.BulletPool;
+import event.BulletMissedEvent;
+import event.GameplayEventListener;
+import event.PlayerHitEvent;
+import event.ShotFiredEvent;
+import records.RunSession;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 /** Run in a fresh JVM. Uses memory-only preferences, never real user bindings. */
 public final class InfiniteGameScreenControlsTest {
@@ -59,6 +69,8 @@ public final class InfiniteGameScreenControlsTest {
         check(custom.getGameState().getBulletsShot() == 1,
                 "Custom fire key did not shoot");
 
+        verifyRunEvents();
+
         customShip.setPositionX(1);
         press(custom, KeyEvent.VK_J);
         check(customShip.getPositionX() == 1, "Crossed left border");
@@ -88,6 +100,78 @@ public final class InfiniteGameScreenControlsTest {
         }
         check(!quitting.isRunning, "Escape no longer exits the run");
         System.out.println("Infinite Mode controls checks passed.");
+    }
+
+    private static void verifyRunEvents() throws Exception {
+        InfiniteGameScreen recorded = new InfiniteGameScreen(
+                new GameState(1, 0, 3, 0, 0), 448, 520, 60,
+                new RunSession("event-run"));
+        recorded.initialize();
+        recorded.inputDelay = Core.getCooldown(0);
+        final List<ShotFiredEvent> shots = new ArrayList<ShotFiredEvent>();
+        final List<BulletMissedEvent> misses = new ArrayList<BulletMissedEvent>();
+        final List<PlayerHitEvent> hits = new ArrayList<PlayerHitEvent>();
+        recorded.getGameplayEvents().subscribe(ShotFiredEvent.class,
+                new GameplayEventListener<ShotFiredEvent>() {
+                    public void onEvent(final ShotFiredEvent event) { shots.add(event); }
+                });
+        recorded.getGameplayEvents().subscribe(BulletMissedEvent.class,
+                new GameplayEventListener<BulletMissedEvent>() {
+                    public void onEvent(final BulletMissedEvent event) { misses.add(event); }
+                });
+        recorded.getGameplayEvents().subscribe(PlayerHitEvent.class,
+                new GameplayEventListener<PlayerHitEvent>() {
+                    public void onEvent(final PlayerHitEvent event) { hits.add(event); }
+                });
+
+        press(recorded, ControlsConfig.getKey(ControlsConfig.FIRE));
+        check(shots.size() == 1 && "event-run".equals(shots.get(0).getRunId()),
+                "Infinite Mode publishes one identified event for a fired shot");
+        String flightId = shots.get(0).getEventId();
+
+        @SuppressWarnings("unchecked")
+        Set<Bullet> bullets = (Set<Bullet>) field(recorded, "bullets");
+        Bullet missed = BulletPool.getBullet(80, 41, -4, Bullet.Owner.PLAYER);
+        String missedFlightId = missed.getFlightId();
+        bullets.add(missed);
+        invoke(recorded, "cleanBullets");
+        check(misses.size() == 1 && missedFlightId.equals(misses.get(0).getEventId()),
+                "Only a player bullet leaving the play area publishes a miss");
+        check(!flightId.equals(missedFlightId),
+                "Different bullet flights have different stable event IDs");
+
+        Ship player = ship(recorded);
+        @SuppressWarnings("unchecked")
+        Set<Bullet> enemyBullets = (Set<Bullet>) field(recorded, "enemyBullets");
+        enemyBullets.add(BulletPool.getBullet(player.getPositionX() + player.getWidth() / 2,
+                player.getPositionY(), 4, Bullet.Owner.ENEMY));
+        invoke(recorded, "manageCollisions");
+        check(hits.size() == 1 && hits.get(0).getDamage() == 1,
+                "An accepted Infinite Mode collision publishes one player-hit event");
+
+        InfiniteGameScreen countdown = new InfiniteGameScreen(
+                new GameState(1, 0, 3, 0, 0), 448, 520, 60,
+                new RunSession("countdown-run"));
+        countdown.initialize();
+        final List<ShotFiredEvent> countdownShots = new ArrayList<ShotFiredEvent>();
+        countdown.getGameplayEvents().subscribe(ShotFiredEvent.class,
+                new GameplayEventListener<ShotFiredEvent>() {
+                    public void onEvent(final ShotFiredEvent event) { countdownShots.add(event); }
+                });
+        press(countdown, ControlsConfig.getKey(ControlsConfig.FIRE));
+        check(countdownShots.isEmpty(), "The countdown does not publish a shot event");
+    }
+
+    private static Object field(final Object target, final String name) throws Exception {
+        Field result = target.getClass().getDeclaredField(name);
+        result.setAccessible(true);
+        return result.get(target);
+    }
+
+    private static void invoke(final Object target, final String name) throws Exception {
+        java.lang.reflect.Method method = target.getClass().getDeclaredMethod(name);
+        method.setAccessible(true);
+        method.invoke(target);
     }
 
     private static InfiniteGameScreen screen() {

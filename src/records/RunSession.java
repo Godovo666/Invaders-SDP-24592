@@ -1,6 +1,9 @@
 package records;
 
 import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Tracks active play segments and creates one record when a run finishes.
@@ -9,6 +12,8 @@ public final class RunSession {
 
 	/** Unique identifier shared by every level in this run. */
 	private final String runId;
+    private final RunMode mode;
+    private final GhostRecorder ghostRecorder = new GhostRecorder();
 	/** Accumulated active duration in nanoseconds. */
 	private long activeDurationNanos;
 	/** Start time of the current active segment. */
@@ -17,6 +22,7 @@ public final class RunSession {
 	private boolean active;
 	/** Completed record, retained so finish is idempotent. */
 	private RunRecord completedRecord;
+    private final List<StageRecord> stages = new ArrayList<StageRecord>();
 
 	/**
 	 * Creates a session for one complete game run.
@@ -25,9 +31,14 @@ public final class RunSession {
 	 *            Unique, non-blank run identifier.
 	 */
 	public RunSession(final String runId) {
+        this(runId, RunMode.UNKNOWN);
+    }
+
+    public RunSession(final String runId, final RunMode mode) {
 		if (runId == null || runId.trim().length() == 0)
 			throw new IllegalArgumentException("runId must not be blank.");
 		this.runId = runId;
+        this.mode = java.util.Objects.requireNonNull(mode, "mode");
 	}
 
 	/**
@@ -85,7 +96,7 @@ public final class RunSession {
 
 		this.completedRecord = new RunRecord(this.runId, score,
 				enemiesDefeated, TimeUnit.NANOSECONDS.toMillis(
-						this.activeDurationNanos), completionTimeMillis);
+						this.activeDurationNanos), completionTimeMillis, this.mode, this.stages);
 		return this.completedRecord;
 	}
 
@@ -104,4 +115,28 @@ public final class RunSession {
 	public String getRunId() {
 		return this.runId;
 	}
+
+    public synchronized void recordStage(final StageRecord stage) {
+        if (this.completedRecord != null || stage == null)
+            throw new IllegalStateException("Cannot add a stage to a completed run.");
+        for (StageRecord existing : this.stages)
+            if (existing.getStageNumber() == stage.getStageNumber())
+                throw new IllegalArgumentException("Stage already recorded.");
+        this.stages.add(stage);
+    }
+
+    public synchronized List<StageRecord> getStageRecords() {
+        return Collections.unmodifiableList(new ArrayList<StageRecord>(this.stages));
+    }
+
+    /** Observe only active frames, using exactly the same clock as run timing. */
+    public void sampleGhost(final long nowNanos, final int x, final int score) {
+        if (this.active && this.completedRecord == null && this.mode != RunMode.UNKNOWN)
+            this.ghostRecorder.sample(getActiveDurationMillis(nowNanos), x, score);
+    }
+
+    public java.util.Optional<GhostTrack> getGhostTrack() {
+        return this.completedRecord == null ? java.util.Optional.empty()
+                : this.ghostRecorder.finish(this.completedRecord);
+    }
 }

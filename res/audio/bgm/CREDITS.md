@@ -53,3 +53,11 @@ Third-party background music used in this project and their licenses.
 - Original: "Stereotypical 90's space shooter music" by Jan125
 - Source: https://opengameart.org/content/stereotypical-90s-space-shooter-music
 - Licence: OGA-BY 3.0 (https://opengameart.org/content/oga-by-30-faq)
+
+
+## music_chinese_can_fly.wav
+
+- Original: "中国人能飞 (Chinese Can Fly)" by Chalky Wong & SKAI ISYOURGOD
+- Source / License: licensed through NetEase Cloud Music (网易云音乐). The Chinese can fly team confirmed on 2026-12-04 that the license covers public distribution in this repository; the license itself is held by the team.
+- Changes: None (used as provided, 16-bit / 48 kHz stereo WAV).
+- Used for: Records & Achievements screen and new personal best results (Jira KAN-38).

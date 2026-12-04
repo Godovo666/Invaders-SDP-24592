@@ -66,6 +66,7 @@ public final class BulletPool {
 			bullet.setPositionY(positionY);
 			bullet.setSpeed(speed);
 			bullet.setOwner(owner);
+			bullet.startNewFlight();
 			bullet.setSprite();
 		} else {
 			bullet = new Bullet(positionX, positionY, speed, owner);
