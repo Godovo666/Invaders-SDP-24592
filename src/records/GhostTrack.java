@@ -1,6 +1,7 @@
 package records;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Immutable replay of one completed run for requirement 3.8: the player
@@ -35,6 +36,7 @@ public final class GhostTrack {
     private final Mode mode;
     private final String runId;
     private final int finalScore;
+    private final Long durationMillis;
     private final int[] positions;
     private final int[] scores;
 
@@ -48,9 +50,26 @@ public final class GhostTrack {
      * @param scores    score at sample i; same length as {@code positions}
      * @throws IllegalArgumentException for an empty track, so playback never
      *         sees an index of -1
+     * @deprecated This compatibility constructor has no actual run-end time.
+     *             New recordings should use the constructor with durationMillis.
      */
+    @Deprecated
     public GhostTrack(final Mode mode, final String runId, final int finalScore,
             final int[] positions, final int[] scores) {
+        this(mode, runId, finalScore, (Long) null, positions, scores);
+    }
+
+    /**
+     * Records an actual run-end time, including the partial interval after the
+     * last regular sample. At that time playback switches to the final score.
+     */
+    public GhostTrack(final Mode mode, final String runId, final int finalScore,
+            final long durationMillis, final int[] positions, final int[] scores) {
+        this(mode, runId, finalScore, Long.valueOf(durationMillis), positions, scores);
+    }
+
+    private GhostTrack(final Mode mode, final String runId, final int finalScore,
+            final Long durationMillis, final int[] positions, final int[] scores) {
         if (mode == null)
             throw new IllegalArgumentException("mode must not be null.");
         if (runId == null || runId.trim().isEmpty())
@@ -61,12 +80,16 @@ public final class GhostTrack {
             throw new IllegalArgumentException("a ghost needs at least one sample.");
         if (positions.length > MAX_SAMPLES)
             throw new IllegalArgumentException("too many samples.");
+        if (durationMillis != null
+                && durationMillis.longValue() < (positions.length - 1) * SAMPLE_INTERVAL_MILLIS)
+            throw new IllegalArgumentException("duration must include every sample.");
         for (int position : positions)
             if (position < 0)
                 throw new IllegalArgumentException("positions must not be negative.");
         this.mode = mode;
         this.runId = runId;
         this.finalScore = finalScore;
+        this.durationMillis = durationMillis;
         this.positions = positions.clone();
         this.scores = scores.clone();
     }
@@ -78,9 +101,13 @@ public final class GhostTrack {
     public int getPosition(final int index) { return this.positions[index]; }
     public int getScore(final int index) { return this.scores[index]; }
 
-    /** Active duration covered by the samples. */
+    /** Whether the recording includes its actual run-end time. */
+    public boolean hasExactDuration() { return this.durationMillis != null; }
+
+    /** Actual active duration, or the last sample time for a legacy recording. */
     public long getDurationMillis() {
-        return (this.positions.length - 1) * SAMPLE_INTERVAL_MILLIS;
+        return hasExactDuration() ? this.durationMillis.longValue()
+                : (this.positions.length - 1) * SAMPLE_INTERVAL_MILLIS;
     }
 
     /** Index of the sample at or just before the given active time; always a valid index. */
@@ -91,7 +118,8 @@ public final class GhostTrack {
 
     /** True once the replayed run has ended at this active time (show the end marker). */
     public boolean isFinishedAt(final long activeMillis) {
-        return activeMillis > getDurationMillis();
+        return hasExactDuration() ? activeMillis >= getDurationMillis()
+                : activeMillis > getDurationMillis();
     }
 
     /** Score the ghost had at this active time; its final score after it finished. */
@@ -108,13 +136,14 @@ public final class GhostTrack {
         GhostTrack that = (GhostTrack) other;
         return this.mode == that.mode && this.runId.equals(that.runId)
                 && this.finalScore == that.finalScore
+                && Objects.equals(this.durationMillis, that.durationMillis)
                 && Arrays.equals(this.positions, that.positions)
                 && Arrays.equals(this.scores, that.scores);
     }
 
     @Override
     public int hashCode() {
-        return 31 * (31 * this.runId.hashCode() + this.mode.hashCode())
-                + Arrays.hashCode(this.positions);
+        return 31 * (31 * (31 * this.runId.hashCode() + this.mode.hashCode())
+                + Arrays.hashCode(this.positions)) + Objects.hashCode(this.durationMillis);
     }
 }

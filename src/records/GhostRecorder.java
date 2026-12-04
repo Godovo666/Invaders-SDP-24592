@@ -56,6 +56,6 @@ public final class GhostRecorder {
             scores[i] = sample.score();
         }
         return Optional.of(new GhostTrack(run.getMode().ghostMode(), run.getRunId(),
-                run.getScore(), positions, scores));
+                run.getScore(), run.getActiveDurationMillis(), positions, scores));
     }
 }

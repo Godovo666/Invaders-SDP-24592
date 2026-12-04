@@ -36,7 +36,8 @@ final class LegacyGhostReader {
             }
             if (in.read() != -1)
                 throw new IOException("Unexpected legacy ghost trailing data.");
-            return new GhostTrack(mode.ghostMode(), run.getRunId(), run.getScore(), positions, scores);
+            return new GhostTrack(mode.ghostMode(), run.getRunId(), run.getScore(),
+                    run.getActiveDurationMillis(), positions, scores);
         } catch (IllegalArgumentException exception) {
             throw new IOException("Invalid legacy ghost data.", exception);
         }

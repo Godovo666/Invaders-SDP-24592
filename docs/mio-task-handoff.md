@@ -115,8 +115,54 @@ Validation on Windows / JDK 17:
   packaging. The skip is the existing environment-dependent symbolic-link case.
 - Test merges with both main and PR #17 at `09b2ff9` were conflict-free.
 
-PR #17 retains its separate profile-backup recovery change and tests. Its open
-[run-end timing review](https://github.com/clover0409/Invaders-SDP-24592/pull/17#issuecomment-7396956780)
-also applies to these synchronized track classes: actual run-end time still needs
-an agreed storage/recorder update. This sync preserves the shared format/API and
-does not claim that timing issue or the pending KAN-28 visual acceptance is fixed.
+PR #17 retains its separate profile-backup recovery change and tests. At this sync
+point the run-end timing review was still open; the follow-up below addresses it.
+KAN-28 visual acceptance remains pending.
+
+## Actual ghost run-end time (2026-12-04)
+
+Addresses the [early END review on PR #17](https://github.com/clover0409/Invaders-SDP-24592/pull/17#issuecomment-7396956780)
+in PR #21's recorder and shared storage classes. A run ending at 175 ms with its
+last regular sample at 100 ms now keeps the sampled score through 174 ms, and
+switches to its final score and END at 175 ms. An end exactly on a sample boundary
+also switches at that boundary, including a zero-duration completed run.
+
+- `GhostRecorder` retains `RunRecord.getActiveDurationMillis()`, using the existing
+  RunSession clock that excludes pauses and ending effects. The binary preview
+  reader also retains the duration already present in its header.
+- New callers use `new GhostTrack(mode, runId, finalScore, durationMillis, xs, scores)`.
+  The actual duration must include every sample and match the accepted completed
+  record. It participates in track equality and read-back verification.
+- Properties version 1 gains an optional `duration.ms` field. Exact-duration tracks
+  round-trip it; malformed or too-short durations disable the ghost and leave the
+  file untouched. This is an additive field, so the filenames and version remain
+  compatible with the shared properties format.
+- The old five-argument constructor remains available as a deprecated compatibility
+  API. Old properties without the field remain readable and retain their previous
+  approximate timing, indicated by `hasExactDuration() == false`; an actual end
+  cannot be reconstructed from those samples alone. New recordings use exact time.
+- Existing KAN-28 calls to `scoreAt` and `isFinishedAt` work unchanged. A temporary
+  test merge with PR #28 verifies its actual HUD label before and at 175 ms.
+
+Validation on Windows / JDK 17:
+
+- All six initial timing regressions failed before the fix and passed afterward.
+  The complete `GhostEndTimingTest` has 11 passing cases, including both modes
+  after restart, binary preview timing, legacy properties, invalid metadata and
+  mismatched completion durations.
+- `gradlew.bat --offline --no-daemon check jar` passed on the PR branch:
+  497 JUnit cases, 496 passed, 1 existing symbolic-link skip, 0 failures/errors.
+- The same command passed on the clean main `a7f279d` test merge:
+  510 JUnit cases, 509 passed, the same 1 skip, 0 failures/errors.
+- Both complete runs passed all 32 standalone suites, Spotless, JaCoCo reporting
+  and JAR packaging. `git diff --check` passed.
+- The clean PR #28 test merge passed all 13 selected timing/rendering/label cases
+  and Spotless. The extra label test exists only in the temporary verification
+  checkout; this follow-up does not modify PR #28.
+
+Storage-owner handoff: this is the shared fix for the timing issue, so PR #17 does
+not need an independent implementation. Synchronize its `GhostTrack`/`GhostStore`
+with this follow-up, or preserve these versions when resolving shared-file merge
+conflicts. Keep PR #17's separate profile-backup recovery implementation and tests.
+Full manual gameplay, HUD placement acceptance and the profile-v2 integration
+remain separate work.

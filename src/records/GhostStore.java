@@ -162,6 +162,9 @@ public final class GhostStore {
         properties.setProperty("mode", track.getMode().getId());
         properties.setProperty("run.id", track.getRunId());
         properties.setProperty("final.score", Integer.toString(track.getFinalScore()));
+        // Additive v1 field: older properties files have no exact end time.
+        if (track.hasExactDuration())
+            properties.setProperty("duration.ms", Long.toString(track.getDurationMillis()));
         properties.setProperty("interval.ms", Long.toString(GhostTrack.SAMPLE_INTERVAL_MILLIS));
         properties.setProperty("sample.count", Integer.toString(track.getSampleCount()));
         for (int i = 0; i < track.getSampleCount(); i++)
@@ -210,6 +213,10 @@ public final class GhostStore {
                 throw new IOException("Negative ghost position at sample " + i);
         }
         try {
+            if (properties.containsKey("duration.ms"))
+                return new GhostTrack(expectedMode, properties.getProperty("run.id"),
+                        parseInt(properties, "final.score"),
+                        Long.parseLong(properties.getProperty("duration.ms").trim()), positions, scores);
             return new GhostTrack(expectedMode, properties.getProperty("run.id"),
                     parseInt(properties, "final.score"), positions, scores);
         } catch (IllegalArgumentException exception) {

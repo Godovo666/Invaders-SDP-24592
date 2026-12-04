@@ -173,6 +173,8 @@ public final class RecordsService {
                 || !candidate.getRunId().equals(record.getRunId())
                 || candidate.getFinalScore() != record.getScore()
                 || candidate.getSampleCount() == 0
+                || (candidate.hasExactDuration()
+                        && candidate.getDurationMillis() != record.getActiveDurationMillis())
                 || candidate.getDurationMillis() > record.getActiveDurationMillis()))
             throw new IllegalArgumentException("Ghost must match the completed record.");
         if (candidate != null && !record.getRunId().equals(this.activeRunId))

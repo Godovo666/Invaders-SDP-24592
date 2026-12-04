@@ -24,7 +24,7 @@ class GhostRecordingTest {
         RunRecord record = session.finish(40, 2, 1);
         GhostTrack track = session.getGhostTrack().orElseThrow();
         assertEquals(4, track.getSampleCount());
-        assertEquals(300L, track.getDurationMillis());
+        assertEquals(350L, track.getDurationMillis());
         assertEquals(record.getRunId(), track.getRunId());
         assertEquals(record.getScore(), track.getFinalScore());
         assertArrayEquals(new int[] {10, 110, 210, 310},
