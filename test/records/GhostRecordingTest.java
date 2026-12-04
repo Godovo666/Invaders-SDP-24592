@@ -195,8 +195,9 @@ class GhostRecordingTest {
     @Test void emptyOrOversizedGhostFilesStayOffTheHudAndRemainOnDisk() throws Exception {
         GhostStore store = new GhostStore(directory);
         GhostTrack.Mode mode = GhostTrack.Mode.CAMPAIGN;
-        store.save(new GhostTrack(mode, "empty", 10, new int[0], new int[0]));
         Path file = store.fileFor(mode);
+        Files.writeString(file, "version=1\nmode=campaign\nrun.id=empty\nfinal.score=10\n"
+                + "interval.ms=100\nsample.count=0\n");
         byte[] emptyTrack = Files.readAllBytes(file);
         Path profile = directory.resolve("profile");
         RecordsService empty = new RecordsService(profile);
@@ -212,6 +213,22 @@ class GhostRecordingTest {
             assertTrue(oversized.getGhostWarning().contains("size limit"));
         } finally { oversized.close(); }
         assertEquals(4L * 1024 * 1024, Files.size(file));
+    }
+
+    @Test void propertiesAtTheSharedSizeLimitRemainUsableThroughTheService() throws Exception {
+        GhostStore store = new GhostStore(directory);
+        GhostTrack track = new GhostTrack(GhostTrack.Mode.CAMPAIGN, "padded", 10,
+                new int[] {20}, new int[] {0});
+        store.save(track);
+        Path file = store.fileFor(track.getMode());
+        String text = Files.readString(file);
+        Files.writeString(file, text + "#" + "x".repeat((int) GhostStore.MAX_FILE_BYTES - text.length() - 1));
+        assertEquals(GhostStore.MAX_FILE_BYTES, Files.size(file));
+        RecordsService service = new RecordsService(directory.resolve("profile"));
+        try {
+            assertEquals(Optional.of(track), service.getGhost(RunMode.CAMPAIGN));
+            assertNull(service.getGhostWarning());
+        } finally { service.close(); }
     }
 
     @Test void readsBinaryPreviewUntilTheFirstNewPropertiesRecording() throws Exception {

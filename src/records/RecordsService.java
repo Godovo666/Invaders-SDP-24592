@@ -29,8 +29,6 @@ public final class RecordsService {
             EnumSet.of(Achievement.FIRST_RUN, Achievement.FIRST_ENEMY,
                     Achievement.TWENTY_ENEMIES, Achievement.SIXTY_SECONDS,
                     Achievement.BEAT_HIGH_SCORE, Achievement.SURVIVAL_CHALLENGE));
-    // A sample line uses at most 38 UTF-8 bytes, including its index, signed ints and CRLF.
-    private static final long MAX_GHOST_FILE_BYTES = 38L * GhostTrack.MAX_SAMPLES + 64 * 1024;
     private final ProfileStore store;
     private final GhostStore ghostStore;
     private final Map<RunMode, GhostTrack> ghosts = new java.util.EnumMap<>(RunMode.class);
@@ -106,7 +104,7 @@ public final class RecordsService {
     private GhostTrack readGhost(final Path profile, final RunMode mode) throws IOException {
         GhostTrack.Mode ghostMode = mode.ghostMode();
         try {
-            if (Files.size(this.ghostStore.fileFor(ghostMode)) > MAX_GHOST_FILE_BYTES)
+            if (Files.size(this.ghostStore.fileFor(ghostMode)) > GhostStore.MAX_FILE_BYTES)
                 throw new IOException("Ghost file exceeds the size limit.");
         } catch (NoSuchFileException missing) {
             return LegacyGhostReader.read(profile, mode);

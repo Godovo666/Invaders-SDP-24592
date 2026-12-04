@@ -91,3 +91,32 @@ Addressed the stale-best case from [the PR #21 review](https://github.com/clover
 Full verification: `gradlew.bat --offline --no-daemon check jar --console=plain` passed on JDK 17: 454 JUnit cases discovered, 453 passed, 1 existing symbolic-link case skipped, 0 failures/errors; all 32 standalone suites, Spotless, JaCoCo reporting and JAR packaging passed. `git diff --check` passed.
 
 The KAN-28 HUD/rendering handoff and full-game acceptance remain pending.
+
+## Shared storage repair sync (2026-12-04)
+
+Synchronized `GhostStore`, `GhostTrack`, and the 14-case `GhostStoreTest` exactly
+with PR #17 at `09b2ff9`. This brings bounded reads before properties parsing,
+empty-track and negative-position rejection, and a failed future for saves queued
+after closing the store. Invalid files remain on disk and only disable the ghost.
+
+`RecordsService` now uses `GhostStore.MAX_FILE_BYTES` for its preflight check,
+so it accepts the same files as the shared store. The existing empty-file fixture
+is written directly because constructing an empty `GhostTrack` is now invalid.
+A new service-level regression pads a valid ghost to the exact shared byte limit:
+it failed before unifying the limits and passes afterward.
+
+Validation on Windows / JDK 17:
+
+- `gradlew.bat --offline --no-daemon check jar` passed on this branch:
+  486 JUnit cases discovered, 485 passed, 1 skipped, 0 failures/errors.
+- The same command passed on a clean test merge with main `a7f279d`:
+  499 JUnit cases discovered, 498 passed, 1 skipped, 0 failures/errors.
+- Both runs passed all 32 standalone suites, Spotless, JaCoCo reporting and JAR
+  packaging. The skip is the existing environment-dependent symbolic-link case.
+- Test merges with both main and PR #17 at `09b2ff9` were conflict-free.
+
+PR #17 retains its separate profile-backup recovery change and tests. Its open
+[run-end timing review](https://github.com/clover0409/Invaders-SDP-24592/pull/17#issuecomment-7396956780)
+also applies to these synchronized track classes: actual run-end time still needs
+an agreed storage/recorder update. This sync preserves the shared format/API and
+does not claim that timing issue or the pending KAN-28 visual acceptance is fixed.
