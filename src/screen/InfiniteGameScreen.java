@@ -15,6 +15,9 @@ import records.RunSession;
 import records.Achievement;
 import records.RecordsService;
 import event.EnemyDefeatedEvent;
+import event.BulletMissedEvent;
+import event.PlayerHitEvent;
+import event.ShotFiredEvent;
 import event.GameplayEventListener;
 import event.GameplayEventPublisher;
 import java.util.Map;
@@ -286,7 +289,9 @@ public class InfiniteGameScreen extends Screen {
 		if (moveLeft && !isLeftBorder)
 			this.ship.moveLeft();
 		if (inputManager.isKeyDown(ControlsConfig.getKey(ControlsConfig.FIRE))) {
+			Set<Bullet> priorBullets = new HashSet<Bullet>(this.bullets);
 			int fired = this.ship.shoot(this.bullets);
+			publishNewPlayerShots(priorBullets);
 			this.bulletsShot += fired;
 			// Play the shot sound only when a bullet was actually fired.
 			if (fired > 0)
@@ -295,7 +300,9 @@ public class InfiniteGameScreen extends Screen {
 		if (!this.ship.isDestroyed()) {
 			// Follow-up bullets of a rapid burst play the same shot sound,
 			// so a burst does not sound like a single shot.
+			Set<Bullet> priorBullets = new HashSet<Bullet>(this.bullets);
 			int burstFired = this.ship.updateBurst(this.bullets);
+			publishNewPlayerShots(priorBullets);
 			this.bulletsShot += burstFired;
 			if (burstFired > 0)
 				AudioManager.playSFX("audio/sfx/player_shoot.wav");
@@ -430,8 +437,13 @@ public class InfiniteGameScreen extends Screen {
 		for (Bullet bullet : this.bullets) {
 			bullet.update();
 			if (bullet.getPositionY() < SEPARATION_LINE_HEIGHT
-					|| bullet.getPositionY() > this.height)
+					|| bullet.getPositionY() > this.height) {
+				if (!bullet.isEnemyBullet() && this.runSession != null
+						&& this.inputDelay.checkFinished() && !this.gameOver)
+					this.recordsEvents.publish(new BulletMissedEvent(
+							this.runSession.getRunId(), bullet.getFlightId()));
 				recyclable.add(bullet);
+			}
 		}
 		this.bullets.removeAll(recyclable);
 		BulletPool.recycle(recyclable);
@@ -481,6 +493,7 @@ public class InfiniteGameScreen extends Screen {
 				bulletIterator.remove();
 				BulletPool.recycle(Collections.singleton(bullet));
 				this.ship.destroy();
+				publishPlayerHit(1);
 				this.ship.triggerDamageFeedback();
 				// Hit by an enemy bullet: same hit sound as Campaign mode.
 				AudioManager.playSFX("audio/sfx/player_hit.wav");
@@ -510,6 +523,7 @@ public class InfiniteGameScreen extends Screen {
 						rammed.getPositionX() + rammed.getWidth() / 2,
 						rammed.getPositionY() + rammed.getHeight() / 2);
 				this.ship.destroy();
+				publishPlayerHit(1);
 				this.ship.triggerDamageFeedback();
 				// Crashed into an enemy: same hit sound as a bullet hit.
 				AudioManager.playSFX("audio/sfx/player_hit.wav");
@@ -563,6 +577,24 @@ public class InfiniteGameScreen extends Screen {
 	}
 
 	public GameplayEventPublisher getGameplayEvents() { return this.recordsEvents; }
+
+	private void publishNewPlayerShots(final Set<Bullet> priorBullets) {
+		if (this.runSession == null || !this.inputDelay.checkFinished()
+				|| this.gameOver)
+			return;
+		for (Bullet bullet : this.bullets) {
+			if (!priorBullets.contains(bullet) && !bullet.isEnemyBullet())
+				this.recordsEvents.publish(new ShotFiredEvent(
+						this.runSession.getRunId(), bullet.getFlightId()));
+		}
+	}
+
+	private void publishPlayerHit(final int damage) {
+		if (this.runSession != null && this.inputDelay.checkFinished()
+				&& !this.gameOver)
+			this.recordsEvents.publish(new PlayerHitEvent(
+					this.runSession.getRunId(), UUID.randomUUID().toString(), damage));
+	}
 
 	public String getActiveRunId() { return this.runSession == null ? null : this.runSession.getRunId(); }
 }

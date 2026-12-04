@@ -56,6 +56,9 @@ import event.EnemyDefeatedEvent;
 import event.GameplayEventListener;
 import event.GameplayEventPublisher;
 import event.LevelCompletedEvent;
+import event.BulletMissedEvent;
+import event.PlayerHitEvent;
+import event.ShotFiredEvent;
 import java.util.Map;
 import java.util.IdentityHashMap;
 import java.util.UUID;
@@ -647,7 +650,9 @@ public class GameScreen extends Screen {
 				if (inputManager.isKeyDown(
 						ControlsConfig.getKey(ControlsConfig.FIRE))) {
 					if (!this.annihilator.isCharging()) {
+						Set<Bullet> priorBullets = new HashSet<Bullet>(this.bullets);
 						int fired = this.ship.shoot(this.bullets);
+						publishNewPlayerShots(priorBullets);
 						this.bulletsShot += fired;
 						if (fired > 0) {
 							AudioManager.playSFX("audio/sfx/player_shoot.wav");
@@ -733,8 +738,11 @@ public class GameScreen extends Screen {
 						this.ship.getPositionY(), this.bossBullets);
             }
 
-			if (!this.ship.isDestroyed() && !this.annihilator.isCharging())
+			if (!this.ship.isDestroyed() && !this.annihilator.isCharging()) {
+				Set<Bullet> priorBullets = new HashSet<Bullet>(this.bullets);
 				this.bulletsShot += this.ship.updateBurst(this.bullets);
+				publishNewPlayerShots(priorBullets);
+			}
 
             updateBallMovement();
 
@@ -817,8 +825,9 @@ public class GameScreen extends Screen {
 	private void publishLevelCompleted() {
 		if (this.customWaves != null)
 			return;
-		this.recordsEvents.publish(
-				new LevelCompletedEvent(this.level, this.difficulty));
+		this.recordsEvents.publish(new LevelCompletedEvent(
+				this.runSession == null ? null : this.runSession.getRunId(),
+				UUID.randomUUID().toString(), this.level, this.difficulty));
 	}
 
     /**
@@ -980,11 +989,16 @@ public class GameScreen extends Screen {
 			// axis left a bullet with no vertical speed on screen for the
 			// rest of the level, drawn and collision-checked every frame and
 			// never returned to the pool.
-            if (bullet.getPositionY() < SEPARATION_LINE_HEIGHT
+			if (bullet.getPositionY() < SEPARATION_LINE_HEIGHT
 					|| bullet.getPositionY() > this.height
 					|| bullet.getPositionX() + bullet.getWidth() < 0
-					|| bullet.getPositionX() > this.width)
+					|| bullet.getPositionX() > this.width) {
+				if (!bullet.isEnemyBullet() && this.runSession != null
+						&& this.inputDelay.checkFinished() && !this.levelFinished)
+					this.recordsEvents.publish(new BulletMissedEvent(
+							this.runSession.getRunId(), bullet.getFlightId()));
                 recyclable.add(bullet);
+			}
         }
         this.bullets.removeAll(recyclable);
         BulletPool.recycle(recyclable);
@@ -1260,6 +1274,10 @@ public class GameScreen extends Screen {
             return false;
         }
 		AudioManager.playSFX("audio/sfx/player_hit.wav");
+		if (this.runSession != null && this.inputDelay.checkFinished()
+				&& !this.levelFinished)
+			this.recordsEvents.publish(new PlayerHitEvent(
+					this.runSession.getRunId(), UUID.randomUUID().toString(), damage));
 
 		this.ship.destroy();
 		this.ship.triggerDamageFeedback();
@@ -1599,6 +1617,17 @@ public class GameScreen extends Screen {
      * @return Shared gameplay event publisher.
      */
     public GameplayEventPublisher getGameplayEvents() { return this.recordsEvents; }
+
+	private void publishNewPlayerShots(final Set<Bullet> priorBullets) {
+		if (this.runSession == null || !this.inputDelay.checkFinished()
+				|| this.levelFinished)
+			return;
+		for (Bullet bullet : this.bullets) {
+			if (!priorBullets.contains(bullet) && !bullet.isEnemyBullet())
+				this.recordsEvents.publish(new ShotFiredEvent(
+						this.runSession.getRunId(), bullet.getFlightId()));
+		}
+	}
 
     public String getActiveRunId() { return this.runSession == null ? null : this.runSession.getRunId(); }
 

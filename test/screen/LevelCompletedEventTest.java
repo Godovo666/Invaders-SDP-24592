@@ -30,6 +30,9 @@ import records.RunSession;
 /** Standalone checks for level completion event publication. */
 public final class LevelCompletedEventTest {
 	public static void main(final String[] args) throws Exception {
+		System.setProperty("java.util.prefs.PreferencesFactory",
+				InfiniteGameScreenControlsTest.MemoryPreferencesFactory.class
+						.getName());
 		final int savedDifficulty = GameplayConfig.getDifficulty();
 		try {
 			clearPublishesOnce();
@@ -157,6 +160,8 @@ public final class LevelCompletedEventTest {
 				new RunSession("order-check"));
 		screen.initialize();
 		final List<String> order = new ArrayList<String>();
+		final List<LevelCompletedEvent> completions =
+				new ArrayList<LevelCompletedEvent>();
 		screen.getGameplayEvents().subscribe(EnemyDefeatedEvent.class,
 				new GameplayEventListener<EnemyDefeatedEvent>() {
 					public void onEvent(final EnemyDefeatedEvent event) {
@@ -167,6 +172,7 @@ public final class LevelCompletedEventTest {
 				new GameplayEventListener<LevelCompletedEvent>() {
 					public void onEvent(final LevelCompletedEvent event) {
 						order.add("completed");
+				completions.add(event);
 					}
 				});
 		EnemyShipFormation formation =
@@ -180,6 +186,9 @@ public final class LevelCompletedEventTest {
 		screen.advanceStageIfReady();
 		check(order.equals(Arrays.asList("defeat", "completed")),
 				"The final enemy defeat must precede completion: " + order);
+		check("order-check".equals(completions.get(0).getRunId())
+				&& !completions.get(0).getEventId().trim().isEmpty(),
+				"Published completion carries the run and stable redelivery ID");
 	}
 
 	private static GameSettings wave(final int width) {
