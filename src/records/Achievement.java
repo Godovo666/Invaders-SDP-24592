@@ -14,7 +14,8 @@ public enum Achievement {
     UFO_HUNTER("ufo_hunter", "UFO Hunter", "Defeat the special ship."),
     LONG_HAUL("long_haul", "Long Haul", "Survive 120 active seconds in Infinite Mode."),
     STAGE_PIONEER("stage_pioneer", "Stage Pioneer", "Clear a Campaign stage.", true),
-    ALL_ACHIEVEMENTS("all_achievements", "Completionist", "Earn original five + Survival Champion.");
+    ALL_ACHIEVEMENTS("all_achievements", "Completionist", "Earn original five + Survival Champion."),
+    SURVIVAL_PACIFIST("survival_pacifist", "Cosmic Pacifist", "Clear 60-Second Survival without firing.", true);
 
     private final String id;
     private final String name;
@@ -36,7 +37,7 @@ public enum Achievement {
     public String getId() { return this.id; }
     public String getName() { return this.name; }
     public String getCondition() { return this.condition; }
-    /** Hidden achievements are meant to be shown as "???" until unlocked. */
+    /** Hidden titles stay off the list until unlocked and never count toward Completionist. */
     public boolean isHidden() { return this.hidden; }
 
     public static Achievement fromId(final String id) {

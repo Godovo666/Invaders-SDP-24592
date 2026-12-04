@@ -88,6 +88,21 @@ class StyleAchievementTest {
     }
 
     @Test
+    void aMissSharingItsShotsFlightIdStillCounts() {
+        // KAN-25 publishes a shot and its later miss with the same bullet flight ID.
+        RecordsService service = service();
+        service.startRun("run");
+        for (int i = 0; i < 20; i++) {
+            assertTrue(service.shotFired("run", "flight-" + i));
+            assertTrue(service.bulletMissed("run", "flight-" + i), "a miss is not a duplicate shot");
+        }
+        assertFalse(service.bulletMissed("run", "flight-0"), "the same miss counts once");
+        service.stageCleared("run", "clear");
+        assertNull(service.getUnlockTime(Achievement.SHARPSHOOTER), "0/20 hits");
+        service.close();
+    }
+
+    @Test
     void untouchableNeedsNoLifeLostInTheStage() {
         RecordsService service = service();
         service.startRun("run");
@@ -106,7 +121,8 @@ class StyleAchievementTest {
         assertNotNull(service.getUnlockTime(Achievement.STAGE_PIONEER));
         assertTrue(Achievement.STAGE_PIONEER.isHidden());
         for (Achievement achievement : Achievement.values())
-            if (achievement != Achievement.STAGE_PIONEER)
+            if (achievement != Achievement.STAGE_PIONEER
+                    && achievement != Achievement.SURVIVAL_PACIFIST)
                 assertFalse(achievement.isHidden(), achievement + " is not hidden");
         service.close();
     }

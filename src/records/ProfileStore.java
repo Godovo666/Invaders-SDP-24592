@@ -17,15 +17,11 @@ import java.util.UUID;
 
 /** Versioned UTF-8 profile storage with validation, backup, and atomic replace. */
 public final class ProfileStore {
-    /**
-     * Version 2 keeps achievement IDs this build does not know (written by a
-     * newer build) and reserves per-stage results on each run for 3.10. Version 1
-     * profiles load unchanged, with no stage data, and are saved as version 2.
-     */
+    /** Stored outside the indexed list so builds without this title still read the profile. */
+    private static final String PACIFIST_TITLE_TIME = "title.survival_pacifist.unlocked";
+    /** Upper bound for the indexed list; IDs from newer versions are kept, not rejected. */
+    private static final int MAX_ACHIEVEMENT_ENTRIES = 1000;
     private static final String VERSION = "2";
-    private static final String VERSION_1 = "1";
-    private static final int MAX_ACHIEVEMENTS = 1000;
-    private static final int MAX_STAGES_PER_RUN = 1000;
     private final Path file;
     private final Path backup;
     private String loadWarning;
@@ -54,16 +50,24 @@ public final class ProfileStore {
             }
         }
         if (Files.exists(this.backup)) {
+            ProfileSnapshot recovered;
             try {
-                ProfileSnapshot recovered = read(this.backup);
-                write(recovered);
-                this.loadWarning = "Profile was restored from backup; newer progress may be unavailable.";
-                return recovered;
+                recovered = read(this.backup);
             } catch (IOException backupError) {
                 if (primaryError != null)
                     backupError.addSuppressed(primaryError);
                 throw backupError;
             }
+            try {
+                write(recovered);
+                this.loadWarning = "Profile was restored from backup; newer progress may be unavailable.";
+            } catch (IOException rewriteError) {
+                // The backup itself is still valid and untouched, so keep using
+                // it instead of discarding readable progress for this session.
+                this.loadWarning = "Profile was restored from backup but could not be re-saved; "
+                        + "newer progress may be unavailable: " + rewriteError.getMessage();
+            }
+            return recovered;
         }
         throw primaryError == null ? new IOException("Profile is unavailable.")
                 : primaryError;
@@ -83,29 +87,33 @@ public final class ProfileStore {
         for (RunRecord record : snapshot.getRecords()) {
             String prefix = "record." + index++ + ".";
             properties.setProperty(prefix + "id", record.getRunId());
+            properties.setProperty(prefix + "mode", record.getMode().name());
             properties.setProperty(prefix + "score", Integer.toString(record.getScore()));
             properties.setProperty(prefix + "enemies", Integer.toString(record.getEnemiesDefeated()));
             properties.setProperty(prefix + "duration", Long.toString(record.getActiveDurationMillis()));
             properties.setProperty(prefix + "completed", Long.toString(record.getCompletionTimeMillis()));
             properties.setProperty(prefix + "stage.count", Integer.toString(record.getStages().size()));
             int stageIndex = 0;
-            for (StageResult stage : record.getStages()) {
+            for (StageRecord stage : record.getStages()) {
                 String stagePrefix = prefix + "stage." + stageIndex++ + ".";
-                properties.setProperty(stagePrefix + "level", Integer.toString(stage.getLevel()));
-                properties.setProperty(stagePrefix + "active", Long.toString(stage.getActiveMillis()));
+                properties.setProperty(stagePrefix + "number", Integer.toString(stage.getStageNumber()));
+                properties.setProperty(stagePrefix + "duration", Long.toString(stage.getActiveDurationMillis()));
                 properties.setProperty(stagePrefix + "shots", Integer.toString(stage.getShotsFired()));
                 properties.setProperty(stagePrefix + "hits", Integer.toString(stage.getShotsHit()));
                 properties.setProperty(stagePrefix + "enemies", Integer.toString(stage.getEnemiesDefeated()));
             }
         }
-        properties.setProperty("achievement.count",
-                Integer.toString(snapshot.getUnlockTimes().size()));
         index = 0;
         for (Map.Entry<String, Long> entry : snapshot.getUnlockTimes().entrySet()) {
+            if (Achievement.SURVIVAL_PACIFIST.getId().equals(entry.getKey())) {
+                properties.setProperty(PACIFIST_TITLE_TIME, Long.toString(entry.getValue()));
+                continue;
+            }
             String prefix = "achievement." + index++ + ".";
             properties.setProperty(prefix + "id", entry.getKey());
             properties.setProperty(prefix + "unlocked", Long.toString(entry.getValue()));
         }
+        properties.setProperty("achievement.count", Integer.toString(index));
 
         Path temporary = Files.createTempFile(parent, "profile-", ".tmp");
         boolean moved = false;
@@ -164,10 +172,9 @@ public final class ProfileStore {
         } catch (IllegalArgumentException exception) {
             throw new IOException("Profile contains invalid properties.", exception);
         }
-        String version = properties.getProperty("version");
-        if (!VERSION.equals(version) && !VERSION_1.equals(version))
+        String profileVersion = properties.getProperty("version");
+        if (!"1".equals(profileVersion) && !VERSION.equals(profileVersion))
             throw new IOException("Unsupported profile version.");
-        boolean hasStages = VERSION.equals(version);
         int recordCount = count(properties, "record.count", 100000);
         List<RunRecord> records = new ArrayList<RunRecord>();
         Map<String, Boolean> ids = new LinkedHashMap<String, Boolean>();
@@ -177,55 +184,60 @@ public final class ProfileStore {
             if (ids.put(id, Boolean.TRUE) != null)
                 throw new IOException("Duplicate run ID in profile.");
             try {
+                List<StageRecord> stages = new ArrayList<StageRecord>();
+                if (VERSION.equals(profileVersion)) {
+                    int stageCount = count(properties, prefix + "stage.count", 100);
+                    for (int stageIndex = 0; stageIndex < stageCount; stageIndex++) {
+                        String stagePrefix = prefix + "stage." + stageIndex + ".";
+                        stages.add(new StageRecord(
+                                Integer.parseInt(required(properties, stagePrefix + "number")),
+                                Long.parseLong(required(properties, stagePrefix + "duration")),
+                                Integer.parseInt(required(properties, stagePrefix + "shots")),
+                                Integer.parseInt(required(properties, stagePrefix + "hits")),
+                                Integer.parseInt(required(properties, stagePrefix + "enemies"))));
+                    }
+                }
                 records.add(new RunRecord(id,
                         Integer.parseInt(required(properties, prefix + "score")),
                         Integer.parseInt(required(properties, prefix + "enemies")),
                         Long.parseLong(required(properties, prefix + "duration")),
                         Long.parseLong(required(properties, prefix + "completed")),
-                        hasStages ? readStages(properties, prefix)
-                                : new ArrayList<StageResult>()));
+                        RunMode.valueOf(properties.getProperty(prefix + "mode", "UNKNOWN")),
+                        stages));
             } catch (IllegalArgumentException exception) {
                 throw new IOException("Invalid run record in profile.", exception);
             }
         }
-        // Unknown IDs come from a newer build: keep them instead of
-        // treating the whole profile as corrupt.
-        int achievementCount = count(properties, "achievement.count",
-                MAX_ACHIEVEMENTS);
+        int achievementCount = count(properties, "achievement.count", MAX_ACHIEVEMENT_ENTRIES);
         Map<String, Long> unlocked = new LinkedHashMap<String, Long>();
         for (int i = 0; i < achievementCount; i++) {
             String prefix = "achievement." + i + ".";
             String id = required(properties, prefix + "id");
-            if (unlocked.containsKey(id))
-                throw new IOException("Duplicate achievement ID.");
-            long time;
+            // Unknown IDs come from newer versions: keep them so a later save writes them back.
+            if (id.isEmpty() || unlocked.containsKey(id))
+                throw new IOException("Empty or duplicate achievement ID.");
+            unlocked.put(id, parseUnlockTime(required(properties, prefix + "unlocked")));
+        }
+        String titleTime = properties.getProperty(PACIFIST_TITLE_TIME);
+        if (titleTime != null && !unlocked.containsKey(Achievement.SURVIVAL_PACIFIST.getId())) {
             try {
-                time = Long.parseLong(required(properties, prefix + "unlocked"));
-            } catch (NumberFormatException exception) {
-                throw new IOException("Invalid achievement time.", exception);
+                unlocked.put(Achievement.SURVIVAL_PACIFIST.getId(), parseUnlockTime(titleTime));
+            } catch (IOException ignored) {
+                // A damaged optional title is dropped; records and standard achievements still load.
             }
-            if (time <= 0)
-                throw new IOException("Invalid achievement time.");
-            unlocked.put(id, Long.valueOf(time));
         }
         return new ProfileSnapshot(records, unlocked);
     }
 
-    private static List<StageResult> readStages(final Properties properties,
-            final String recordPrefix) throws IOException {
-        int stageCount = count(properties, recordPrefix + "stage.count",
-                MAX_STAGES_PER_RUN);
-        List<StageResult> stages = new ArrayList<StageResult>();
-        for (int i = 0; i < stageCount; i++) {
-            String prefix = recordPrefix + "stage." + i + ".";
-            stages.add(new StageResult(
-                    Integer.parseInt(required(properties, prefix + "level")),
-                    Long.parseLong(required(properties, prefix + "active")),
-                    Integer.parseInt(required(properties, prefix + "shots")),
-                    Integer.parseInt(required(properties, prefix + "hits")),
-                    Integer.parseInt(required(properties, prefix + "enemies"))));
+    private static long parseUnlockTime(final String value) throws IOException {
+        try {
+            long time = Long.parseLong(value);
+            if (time <= 0)
+                throw new IOException("Invalid achievement time.");
+            return time;
+        } catch (NumberFormatException exception) {
+            throw new IOException("Invalid achievement time.", exception);
         }
-        return stages;
     }
 
     private static int count(final Properties properties, final String key,

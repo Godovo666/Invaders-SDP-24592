@@ -10,6 +10,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.logging.Logger;
 
 import screen.Screen;
+import screen.AccidentReport;
 import hud.FloatingScoreHud;
 import currency.PermanentUpgrade;
 import currency.PlayerAssetsState;
@@ -851,6 +853,22 @@ public final class DrawManager {
         backBufferGraphics.setColor(Color.WHITE);
         drawCenteredRegularString(screen, modeLabel, screen.getHeight()
                 / height + fontRegularMetrics.getHeight() * 8);
+    }
+
+    public void drawStandardAccidentReport(final Screen screen,
+            final AccidentReport report, final boolean isNewRecord) {
+        int modeY = screen.getHeight() / (isNewRecord ? 4 : 2) + fontRegularMetrics.getHeight() * 8;
+        drawAccidentReport(screen, report, modeY + fontRegularMetrics.getHeight());
+    }
+
+    public void drawAccidentReport(final Screen screen, final AccidentReport report, final int y) {
+        if (report == null)
+            return;
+        String message = report.getMessage();
+        backBufferGraphics.setFont(fontRegular.deriveFont(11f));
+        backBufferGraphics.setColor(Color.YELLOW);
+        int textWidth = backBufferGraphics.getFontMetrics().stringWidth(message);
+        backBufferGraphics.drawString(message, (screen.getWidth() - textWidth) / 2, y);
     }
 
     /**
@@ -1698,8 +1716,19 @@ public final class DrawManager {
             final List<Achievement> achievements, final boolean acceptsInput,
             final int failedStage, final boolean gameCleared, final String modeLabel,
             final String personalBestLabel) {
+        drawAchievementResults(screen, score, lives, enemies, accuracy, isNewRecord, name, selected,
+                achievements, acceptsInput, failedStage, gameCleared, modeLabel, personalBestLabel, null);
+    }
+
+    public void drawAchievementResults(final Screen screen, final int score,
+            final int lives, final int enemies, final float accuracy,
+            final boolean isNewRecord, final char[] name, final int selected,
+            final List<Achievement> achievements, final boolean acceptsInput,
+            final int failedStage, final boolean gameCleared, final String modeLabel,
+            final String personalBestLabel, final AccidentReport report) {
         int spacing = fontRegularMetrics.getHeight();
-        int resultRows = 4 + (modeLabel == null ? 0 : 1) + (personalBestLabel == null ? 0 : 1);
+        int resultRows = 4 + (modeLabel == null ? 0 : 1) + (personalBestLabel == null ? 0 : 1)
+                + (report == null ? 0 : 1);
         int y = getAchievementResultsTitleY(screen, isNewRecord, failedStage,
                 achievements.size(), resultRows);
         backBufferGraphics.setColor(Color.GREEN);
@@ -1728,6 +1757,10 @@ public final class DrawManager {
             drawCenteredRegularString(screen, modeLabel, y);
             y += spacing;
         }
+        if (report != null) {
+            drawAccidentReport(screen, report, y);
+            y += spacing;
+        }
         if (isNewRecord) {
             y += spacing;
             drawNameInputAt(screen, name, selected, y, spacing);
@@ -1749,7 +1782,7 @@ public final class DrawManager {
     public static final int ACHIEVEMENTS_PER_PAGE = 4;
 
     public static int getAchievementPageCount() {
-        return (Achievement.values().length + ACHIEVEMENTS_PER_PAGE - 1) / ACHIEVEMENTS_PER_PAGE;
+        return Math.max(1, (Achievement.values().length + ACHIEVEMENTS_PER_PAGE - 1) / ACHIEVEMENTS_PER_PAGE);
     }
 
     public void drawAchievementList(final Screen screen, final RecordsService service, final int y) {
@@ -1765,10 +1798,12 @@ public final class DrawManager {
             Achievement achievement = achievements[i];
             Long unlocked = service.getUnlockTime(achievement);
             backBufferGraphics.setColor(unlocked == null ? Color.WHITE : Color.GREEN);
-            drawCenteredRegularString(screen, achievement.getName() + (unlocked == null ? " [Locked]" : " [Unlocked]"),
-                    y);
+            boolean hiddenLocked = achievement.isHidden() && unlocked == null;
+            String state = unlocked == null ? " [Locked]"
+                    : achievement.isHidden() ? " [Hidden title]" : " [Unlocked]";
+            drawCenteredRegularString(screen, (hiddenLocked ? "???" : achievement.getName()) + state, y);
             backBufferGraphics.setColor(Color.GRAY);
-            drawCenteredRegularString(screen, achievement.getCondition(), y + fontRegularMetrics.getHeight());
+            drawCenteredRegularString(screen, hiddenLocked ? "???" : achievement.getCondition(), y + fontRegularMetrics.getHeight());
             int detailY = y + fontRegularMetrics.getHeight() * 2;
             if (achievement == Achievement.ALL_ACHIEVEMENTS) {
                 drawCenteredRegularString(screen, "Progress: " + service.getCompletionistProgress()
@@ -1977,6 +2012,15 @@ public final class DrawManager {
 
     public void drawRecordsPage(final Screen screen,
             final RecordsService service, final int tab, final int achievementPage) {
+        drawRecordsPage(screen, service, tab, achievementPage, null, -1);
+    }
+
+    public void drawRecordsPage(final Screen screen, final RecordsService service,
+            final int tab, final int achievementPage, final RunRecord report, final int selectedRun) {
+        if (tab == 0 && report != null) {
+            drawStageReport(screen, report, service);
+            return;
+        }
         backBufferGraphics.setColor(Color.GREEN);
         drawCenteredBigString(screen,
                 tab == 0 ? "Run Records" : "Achievements", screen.getHeight() / 9);
@@ -2010,11 +2054,15 @@ public final class DrawManager {
                 int index = 1;
                 for (RunRecord run : runs) {
                     y += fontRegularMetrics.getHeight();
+                    backBufferGraphics.setColor(index - 1 == selectedRun ? Color.GREEN : Color.WHITE);
                     drawCenteredRegularString(screen, String.format(
                             "%2d. %d pts  %d enemies  %.1fs", index++,
                             run.getScore(), run.getEnemiesDefeated(),
                             run.getActiveDurationMillis() / 1000.0), y);
                 }
+                backBufferGraphics.setColor(Color.GRAY);
+                drawCenteredRegularString(screen, "Up/Down select   Enter: stage report",
+                        screen.getHeight() - fontRegularMetrics.getHeight() * 3);
             }
         } else {
             drawAchievementList(screen, service, y, achievementPage);
@@ -2031,6 +2079,106 @@ public final class DrawManager {
                         : "Profile error - check game log");
         drawCenteredRegularString(screen, message,
                 screen.getHeight() - fontRegularMetrics.getHeight());
+    }
+
+    private void drawStageReport(final Screen screen, final RunRecord run,
+            final RecordsService service) {
+        final RecordsService recordsService = service == null ? Core.getRecordsService() : service;
+        backBufferGraphics.setColor(Color.GREEN);
+        drawCenteredBigString(screen, "Stage Report", screen.getHeight() / 9);
+        backBufferGraphics.setColor(Color.GRAY);
+        drawCenteredRegularString(screen, "Esc: run list", screen.getHeight() / 6);
+        int y = screen.getHeight() / 6 + fontRegularMetrics.getHeight() * 2;
+        if (run.getStages().isEmpty()) {
+            drawCenteredRegularString(screen, "No per-stage data (older run or non-campaign mode).", y);
+            return;
+        }
+        drawCenteredRegularString(screen, "Bars: duration / accuracy / defeats vs personal best for each stage.", y);
+        y += fontRegularMetrics.getHeight();
+        for (records.StageRecord stage : run.getStages()) {
+            long bestDuration = stage.getActiveDurationMillis();
+            int bestEnemies = stage.getEnemiesDefeated();
+            double bestAccuracy = stage.getAccuracy();
+            if (recordsService != null) for (RunRecord candidate : recordsService.getAllRuns())
+                for (records.StageRecord saved : candidate.getStages())
+                    if (saved.getStageNumber() == stage.getStageNumber()) {
+                        bestDuration = Math.min(bestDuration, saved.getActiveDurationMillis());
+                        bestEnemies = Math.max(bestEnemies, saved.getEnemiesDefeated());
+                        bestAccuracy = Math.max(bestAccuracy, saved.getAccuracy());
+                    }
+            String row = String.format(Locale.ROOT, "Stage %d   %.1fs   %.0f%%   %d defeated",
+                    stage.getStageNumber(), stage.getActiveDurationMillis() / 1000.0,
+                    stage.getAccuracy() * 100, stage.getEnemiesDefeated());
+            drawCenteredRegularString(screen, row, y);
+            y += fontRegularMetrics.getHeight();
+            drawMetricBar(screen, bestDuration, stage.getActiveDurationMillis(), y);
+            y += 9;
+            drawMetricBar(screen, Math.round(stage.getAccuracy() * 1000), Math.round(bestAccuracy * 1000), y);
+            y += 9;
+            drawMetricBar(screen, stage.getEnemiesDefeated(), bestEnemies, y);
+            y += fontRegularMetrics.getHeight() + 4;
+        }
+    }
+
+    public void drawRunStageReport(final Screen screen, final RunRecord run) {
+        drawStageReport(screen, run, null);
+    }
+
+    public void drawStageReportHint(final Screen screen) {
+        backBufferGraphics.setColor(Color.GRAY);
+        drawCenteredRegularString(screen, "Tab: stage report",
+                screen.getHeight() - fontRegularMetrics.getHeight() * 2);
+    }
+
+    private void drawMetricBar(final Screen screen, final long value, final long max, final int y) {
+        int width = Math.max(1, Math.min(screen.getWidth() / 2,
+                (int) (screen.getWidth() / 2.0 * value / Math.max(1, max))));
+        backBufferGraphics.setColor(Color.DARK_GRAY);
+        backBufferGraphics.fillRect(screen.getWidth() / 4, y - 6, screen.getWidth() / 2, 6);
+        backBufferGraphics.setColor(Color.CYAN);
+        backBufferGraphics.fillRect(screen.getWidth() / 4, y - 6, width, 6);
+    }
+
+    /** Approximate beat length of the team theme, used to animate the now-playing line. */
+    private static final long TEAM_THEME_BEAT_MILLIS = 60000L / audio.TeamTheme.APPROXIMATE_BPM;
+
+    /**
+     * Draws the team-theme line (KAN-38) above the profile status: the text
+     * alternates red and gold at roughly the track's tempo while two ships bob
+     * beside it in opposite phase. The animation is not synchronized with the
+     * audio clock. The ships are skipped when the text leaves no room.
+     *
+     * @param screen        Screen to draw on.
+     * @param label         Text to show; nothing is drawn when null.
+     * @param elapsedMillis Time since the screen opened, for the animation.
+     */
+    public void drawNowPlaying(final Screen screen, final String label,
+            final long elapsedMillis) {
+        if (label == null)
+            return;
+        long time = Math.max(0L, elapsedMillis);
+        int y = screen.getHeight() - fontRegularMetrics.getHeight() * 2;
+        backBufferGraphics.setColor((time / TEAM_THEME_BEAT_MILLIS) % 2 == 0
+                ? new Color(0xE8, 0x3A, 0x3A) : new Color(0xFF, 0xC8, 0x3C));
+        drawCenteredRegularString(screen, label, y);
+
+        boolean[][] ship = spriteMap.get(SpriteType.Ship);
+        if (ship == null)
+            return;
+        int shipWidth = ship.length * 2;
+        int shipHeight = ship[0].length * 2;
+        int gap = 10;
+        int left = screen.getWidth() / 2 - fontRegularMetrics.stringWidth(label) / 2
+                - gap - shipWidth;
+        int right = screen.getWidth() / 2 + fontRegularMetrics.stringWidth(label) / 2 + gap;
+        if (left < 0 || right + shipWidth > screen.getWidth())
+            return;
+        double phase = 2 * Math.PI * (time % TEAM_THEME_BEAT_MILLIS) / TEAM_THEME_BEAT_MILLIS;
+        int bob = (int) Math.round(3 * Math.sin(phase));
+        int baseY = y - fontRegularMetrics.getAscent() / 2 - shipHeight / 2;
+        backBufferGraphics.setColor(Color.GREEN);
+        drawSprite(ship, left, baseY + bob);
+        drawSprite(ship, right, baseY - bob);
     }
 
     /**
@@ -2178,7 +2326,8 @@ public final class DrawManager {
         drawCenteredRegularString(screen, "New achievements:", y);
         for (Achievement achievement : achievements) {
             y += fontRegularMetrics.getHeight();
-            drawCenteredRegularString(screen, achievement.getName(), y);
+            drawCenteredRegularString(screen, achievement.isHidden()
+                    ? "Hidden title: " + achievement.getName() : achievement.getName(), y);
         }
     }
 

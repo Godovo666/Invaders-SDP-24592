@@ -17,7 +17,7 @@ import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** KAN-29: profile version 2, version 1 migration, and unknown achievement IDs. */
+/** KAN-29/KAN-30: profile version 2 (stage records from #32), version 1 migration, and unknown achievement IDs. */
 class ProfileMigrationTest {
     @TempDir
     Path directory;
@@ -105,22 +105,23 @@ class ProfileMigrationTest {
     }
 
     @Test
-    void stageResultsRoundTripInVersionTwo() {
+    void stageRecordsRoundTripInVersionTwo() {
         RecordsService service = new RecordsService(profile());
-        List<StageResult> stages = Arrays.asList(new StageResult(1, 31000L, 25, 21, 30),
-                new StageResult(2, 42000L, 40, 18, 28));
+        List<StageRecord> stages = Arrays.asList(new StageRecord(1, 31000L, 25, 21, 30),
+                new StageRecord(2, 42000L, 40, 18, 28));
         service.startRun("staged");
-        service.completeRun(new RunRecord("staged", 900, 58, 73000L, 1000L, stages));
+        service.completeRun(new RunRecord("staged", 900, 58, 73000L, 1000L,
+                RunMode.CAMPAIGN, stages));
         service.close();
 
         RecordsService restarted = new RecordsService(profile());
-        List<StageResult> loaded = restarted.getTopRuns().get(0).getStages();
+        List<StageRecord> loaded = restarted.getTopRuns().get(0).getStages();
         assertEquals(2, loaded.size());
         for (int i = 0; i < stages.size(); i++) {
-            StageResult expected = stages.get(i);
-            StageResult actual = loaded.get(i);
-            assertEquals(expected.getLevel(), actual.getLevel());
-            assertEquals(expected.getActiveMillis(), actual.getActiveMillis());
+            StageRecord expected = stages.get(i);
+            StageRecord actual = loaded.get(i);
+            assertEquals(expected.getStageNumber(), actual.getStageNumber());
+            assertEquals(expected.getActiveDurationMillis(), actual.getActiveDurationMillis());
             assertEquals(expected.getShotsFired(), actual.getShotsFired());
             assertEquals(expected.getShotsHit(), actual.getShotsHit());
             assertEquals(expected.getEnemiesDefeated(), actual.getEnemiesDefeated());
@@ -133,8 +134,8 @@ class ProfileMigrationTest {
         writeProfile("version=2", "record.count=1",
                 "record.0.id=bad", "record.0.score=1", "record.0.enemies=0",
                 "record.0.duration=1", "record.0.completed=1",
-                "record.0.stage.count=1", "record.0.stage.0.level=1",
-                "record.0.stage.0.active=-5", "record.0.stage.0.shots=1",
+                "record.0.stage.count=1", "record.0.stage.0.number=1",
+                "record.0.stage.0.duration=-5", "record.0.stage.0.shots=1",
                 "record.0.stage.0.hits=1", "record.0.stage.0.enemies=1",
                 "achievement.count=0");
         RecordsService service = new RecordsService(profile());

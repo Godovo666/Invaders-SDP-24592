@@ -2,7 +2,9 @@ package records;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable summary of one completed game run.
@@ -11,6 +13,7 @@ public final class RunRecord {
 
 	/** Unique identifier for the run. */
 	private final String runId;
+    private final RunMode mode;
 	/** Final score. */
 	private final int score;
 	/** Total number of enemies defeated. */
@@ -19,8 +22,7 @@ public final class RunRecord {
 	private final long activeDurationMillis;
 	/** Time at which the run completed, in Unix epoch milliseconds. */
 	private final long completionTimeMillis;
-	/** Cleared stages in play order; empty until per-stage capture (3.10) exists. */
-	private final List<StageResult> stages;
+    private final List<StageRecord> stages;
 
 	/**
 	 * Creates a completed run record.
@@ -39,13 +41,20 @@ public final class RunRecord {
 	public RunRecord(final String runId, final int score,
 			final int enemiesDefeated, final long activeDurationMillis,
 			final long completionTimeMillis) {
+        this(runId, score, enemiesDefeated, activeDurationMillis, completionTimeMillis, RunMode.UNKNOWN);
+    }
+
+    public RunRecord(final String runId, final int score,
+            final int enemiesDefeated, final long activeDurationMillis,
+            final long completionTimeMillis, final RunMode mode) {
 		this(runId, score, enemiesDefeated, activeDurationMillis,
-				completionTimeMillis, Collections.<StageResult>emptyList());
+				completionTimeMillis, mode, Collections.<StageRecord>emptyList());
 	}
 
 	public RunRecord(final String runId, final int score,
 			final int enemiesDefeated, final long activeDurationMillis,
-			final long completionTimeMillis, final List<StageResult> stages) {
+			final long completionTimeMillis, final RunMode mode,
+			final List<StageRecord> stages) {
 		if (runId == null || runId.trim().length() == 0)
 			throw new IllegalArgumentException("runId must not be blank.");
 		if (enemiesDefeated < 0)
@@ -59,23 +68,27 @@ public final class RunRecord {
 					"completionTimeMillis must be positive.");
 
 		this.runId = runId;
+        this.mode = java.util.Objects.requireNonNull(mode, "mode");
 		this.score = score;
 		this.enemiesDefeated = enemiesDefeated;
 		this.activeDurationMillis = activeDurationMillis;
 		this.completionTimeMillis = completionTimeMillis;
-		if (stages == null)
-			throw new IllegalArgumentException("stages must not be null.");
-		List<StageResult> copy = new ArrayList<StageResult>(stages);
-		for (StageResult stage : copy)
-			if (stage == null)
-				throw new IllegalArgumentException("stages must not contain null.");
-		this.stages = Collections.unmodifiableList(copy);
+        if (stages == null)
+            throw new IllegalArgumentException("stages must not be null.");
+        Set<Integer> seenStages = new HashSet<Integer>();
+        for (StageRecord stage : stages) {
+            if (stage == null || !seenStages.add(stage.getStageNumber()))
+                throw new IllegalArgumentException("Stage numbers must be unique.");
+        }
+        this.stages = Collections.unmodifiableList(new ArrayList<StageRecord>(stages));
 	}
 
 	/** @return the unique run identifier. */
 	public String getRunId() {
 		return this.runId;
 	}
+
+    public RunMode getMode() { return this.mode; }
 
 	/** @return the final score. */
 	public int getScore() {
@@ -97,7 +110,6 @@ public final class RunRecord {
 		return this.completionTimeMillis;
 	}
 
-	public List<StageResult> getStages() {
-		return this.stages;
-	}
+    /** Empty for older profiles or modes without campaign-stage data. */
+    public List<StageRecord> getStages() { return this.stages; }
 }

@@ -83,6 +83,10 @@ tasks.named('test', Test) {
     useJUnitPlatform()
     systemProperty 'java.awt.headless', 'true'
     systemProperty 'file.encoding', 'UTF-8'
+    // Keep Preferences deterministic on restricted Windows runners that cannot
+    // write the registry-backed Java preferences store.
+    systemProperty 'java.util.prefs.PreferencesFactory',
+            'screen.InfiniteGameScreenControlsTest$MemoryPreferencesFactory'
     def testClasspath = sourceSets.test.runtimeClasspath
     def coverage = extensions.getByType(JacocoTaskExtension)
     // Resolve arguments when the test JVM launches, including isolated child JVM coverage.
@@ -130,6 +134,7 @@ def smokeTestClasses = [
     'screen.BossStageClearTest',
     'screen.BossTypeByLevelTest',
     'screen.BulletCleanupTest',
+    'screen.CampaignGameplayEventTest',
     'screen.FallingObstacleIntegrationTest',
     'screen.GameScreenMovementTest',
     'screen.GameScreenWavesTest',

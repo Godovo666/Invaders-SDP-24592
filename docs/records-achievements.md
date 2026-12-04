@@ -59,6 +59,14 @@ profiles. `PlayerRecordsPaginationTest` checks page wrapping, tab reset and
 return navigation. PR #16 is synchronized with the merged PR #15, preserving
 its collision-before-victory rule and held-Escape navigation fix.
 
+## Team Theme BGM (KAN-38)
+
+- Opening **Records & Achievements** plays the team theme, "中国人能飞 (Chinese Can Fly)", in a loop. The returning title screen restores the menu music.
+- A line above the profile status shows `BGM: Chinese Can Fly`. It alternates red and gold at roughly the track's tempo (about 106 BPM, estimated) while two ships bob beside it. The animation is not synchronized with the audio clock.
+- On the Campaign or Infinite Mode results screen, a run that strictly beats the previous personal best plays the team theme instead of the victory or defeat music. A first run or a tie keeps the existing music. The 60-Second Survival result screen is unchanged, because challenge scores are not run records.
+- The track is `res/audio/bgm/music_chinese_can_fly.wav` (16-bit / 48 kHz stereo, about 117 s), converted to the mixer format on load. Its source and license are recorded in `res/audio/bgm/CREDITS.md`.
+- `audio.TeamTheme` holds the track path and the celebration rule; `test/audio/TeamThemeTest.java` covers the rule and the asset.
+
 ## Local Data Protection
 
 The profile uses a versioned UTF-8 Properties file. Writes run on a separate thread: the system writes a temporary file, reads it back for validation, preserves the previous valid backup, and replaces the primary profile. When loading a corrupt profile, it preserves a copy of the corrupt data and attempts to restore a backup. If neither the primary profile nor its backup can be read successfully, the program reports the problem and disables automatic writes so the original data is not overwritten with an empty profile.

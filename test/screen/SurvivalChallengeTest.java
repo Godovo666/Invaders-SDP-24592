@@ -66,11 +66,27 @@ class SurvivalChallengeTest {
         challenge.update();
         assertTrue(challenge.hasSurvived());
         assertFalse(challenge.isRunning);
+        assertNull(challenge.getAccidentReport());
         assertEquals(60_000, challenge.getSurvivalElapsedMillis());
         assertEquals(1, challenge.getGameState().getLivesRemaining());
-        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE), challenge.getSurvivalUnlocks());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.SURVIVAL_PACIFIST),
+                challenge.getSurvivalUnlocks(), "No shots were fired, so the hidden title unlocks too");
         assertEquals(0, records.getRecordCount());
         assertNull(records.getUnlockTime(Achievement.ALL_ACHIEVEMENTS));
+    }
+
+    @Test
+    void firingAnyShotDuringTheClearWithholdsTheHiddenTitle() throws Exception {
+        InfiniteGameScreen challenge = newChallenge();
+        startGameplay(challenge);
+        Field shots = InfiniteGameScreen.class.getDeclaredField("bulletsShot");
+        shots.setAccessible(true);
+        shots.setInt(challenge, 1);
+        advance(60_000);
+        challenge.update();
+        assertTrue(challenge.hasSurvived());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE), challenge.getSurvivalUnlocks());
+        assertNull(records.getUnlockTime(Achievement.SURVIVAL_PACIFIST));
     }
 
     @Test
@@ -105,10 +121,39 @@ class SurvivalChallengeTest {
         challenge.update();
 
         assertEquals(0, challenge.getGameState().getLivesRemaining());
+        assertEquals(AccidentReport.ENEMY_PROJECTILE, challenge.getAccidentReport());
         assertEquals(60_000, challenge.getSurvivalElapsedMillis());
         assertFalse(challenge.hasSurvived(), "A fatal collision in the final frame takes precedence");
         assertTrue(challenge.getSurvivalUnlocks().isEmpty());
         assertNull(records.getUnlockTime(Achievement.SURVIVAL_CHALLENGE));
+    }
+
+    @Test
+    void aShipCollisionProducesTheRightOfWayReport() throws Exception {
+        InfiniteGameScreen challenge = newChallenge();
+        startGameplay(challenge);
+        Ship player = ship(challenge);
+        enemies(challenge).add(new ZigzagEnemyShip(player.getPositionX(),
+                player.getPositionY(), SpriteType.EnemyShipA1, 1));
+        challenge.update();
+        assertEquals(0, challenge.getGameState().getLivesRemaining());
+        assertEquals(AccidentReport.ENEMY_COLLISION, challenge.getAccidentReport());
+        assertEquals("Both pilots disagreed on who had right of way.",
+                challenge.getAccidentReport().getMessage());
+    }
+
+    @Test
+    void aBulletHitAndAShipCollisionInTheSameFrameReportTheBullet() throws Exception {
+        InfiniteGameScreen challenge = newChallenge();
+        startGameplay(challenge);
+        Ship player = ship(challenge);
+        queueHit(challenge);
+        enemies(challenge).add(new ZigzagEnemyShip(player.getPositionX(),
+                player.getPositionY(), SpriteType.EnemyShipA1, 1));
+        challenge.update();
+        assertEquals(0, challenge.getGameState().getLivesRemaining());
+        assertEquals(AccidentReport.ENEMY_PROJECTILE, challenge.getAccidentReport(),
+                "The bullet is resolved first and costs the only life");
     }
 
     @Test
@@ -136,6 +181,7 @@ class SurvivalChallengeTest {
         assertFalse(challenge.isRunning);
         assertTrue(challenge.getSurvivalUnlocks().isEmpty());
         assertNull(records.getUnlockTime(Achievement.SURVIVAL_CHALLENGE));
+        assertNull(challenge.getAccidentReport());
 
         SurvivalResultScreen result = new SurvivalResultScreen(448, 520, 60, 0, 0, false);
         result.inputDelay = Core.getCooldown(0);
@@ -193,8 +239,8 @@ class SurvivalChallengeTest {
         startGameplay(challenge);
         advance(60_000);
         challenge.update();
-        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.ALL_ACHIEVEMENTS),
-                challenge.getSurvivalUnlocks());
+        assertEquals(List.of(Achievement.SURVIVAL_CHALLENGE, Achievement.ALL_ACHIEVEMENTS,
+                Achievement.SURVIVAL_PACIFIST), challenge.getSurvivalUnlocks());
         SurvivalResultScreen result = new SurvivalResultScreen(432, 490, 60, 0, 60_000, true,
                 challenge.getSurvivalUnlocks());
         result.update();
@@ -252,11 +298,15 @@ class SurvivalChallengeTest {
         return (List<ZigzagEnemyShip>) field.get(challenge);
     }
 
-    @SuppressWarnings("unchecked")
-    private static void queueHit(final InfiniteGameScreen challenge) throws ReflectiveOperationException {
+    private static Ship ship(final InfiniteGameScreen challenge) throws ReflectiveOperationException {
         Field shipField = InfiniteGameScreen.class.getDeclaredField("ship");
         shipField.setAccessible(true);
-        Ship ship = (Ship) shipField.get(challenge);
+        return (Ship) shipField.get(challenge);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void queueHit(final InfiniteGameScreen challenge) throws ReflectiveOperationException {
+        Ship ship = ship(challenge);
         Field bulletsField = InfiniteGameScreen.class.getDeclaredField("enemyBullets");
         bulletsField.setAccessible(true);
         Set<Bullet> bullets = (Set<Bullet>) bulletsField.get(challenge);
